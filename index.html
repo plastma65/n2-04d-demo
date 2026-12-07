@@ -267,6 +267,7 @@
         <section class="queue" aria-label="Hàng đợi ảnh"><p class="col-h">Ảnh đáng ngờ nhất ở trên</p><ol id="queue"></ol></section>
         <section class="stage" aria-label="Ảnh đang xem">
           <div class="stage-h"><h2 id="img-title"></h2><span class="meta" id="img-meta"></span></div>
+          <p class="keys" id="img-placeholder" hidden>Chưa nạp ảnh thật cho ảnh này. Khung đang hiển thị nền trơn. Nạp ảnh ở mục Dữ liệu → Thư mục ảnh.</p>
           <div class="canvas"><svg id="img-svg" role="img" aria-label="Ảnh và các box"></svg></div>
           <div class="toggles">
             <label><input type="checkbox" id="t-zoom" checked> Phóng to chỗ đang chọn</label>
@@ -548,6 +549,7 @@ function renderImage() {
   } else svg.setAttribute("viewBox", `0 0 ${im.w} ${im.h}`);
   svg.innerHTML = "";
   const k = vw / 1280, url = imgURLs[im.id];
+  $("img-placeholder").hidden = Boolean(url);
   if (url) svg.append(svgEl("image", { href: url, x: 0, y: 0, width: im.w, height: im.h }));
   else { const night = im.time === "night"; svg.append(svgEl("rect", { width: im.w, height: im.h, fill: night ? "#1F2A3C" : "#C9D2DC" })); svg.append(svgEl("rect", { y: im.h * .55, width: im.w, height: im.h * .45, fill: night ? "#18212F" : "#AEB8C4" })); }
   if (ui.labels) im.boxes.forEach(({ b }) => svg.append(svgEl("rect", { x: b[0], y: b[1], width: b[2] - b[0], height: b[3] - b[1], fill: "none", stroke: url || im.time === "night" ? "#fff" : "#5E6C82", "stroke-opacity": .85, "stroke-width": 1.6 * k })));
@@ -599,8 +601,25 @@ function decide(val) {
   renderFinds(); renderImage(); renderQueue(); renderHome();
 }
 function go(k) { cur = Math.max(0, Math.min(DS.images.length - 1, k)); sel = 0; store.open[DS.images[cur].id] = 1; saveStore(); renderReview(); }
-function renderReview() { renderQueue(); renderImage(); renderFinds(); inView($("queue"), $("queue").querySelector(`[data-k="${cur}"]`)?.parentElement); }
-$("done-img").addEventListener("click", () => { store.done[DS.images[cur].id] = 1; saveStore(); go(cur + 1); renderHome(); });
+function renderReview() {
+  renderQueue();
+  renderImage();
+  renderFinds();
+  $("done-img").textContent = store.done[DS.images[cur].id] ? "Mở lại ảnh này" : "Xong ảnh này, sang ảnh sau";
+  inView($("queue"), $("queue").querySelector(`[data-k="${cur}"]`)?.parentElement);
+}
+$("done-img").addEventListener("click", () => {
+  const id = DS.images[cur].id;
+  if (store.done[id]) {
+    delete store.done[id];
+    saveStore();
+    renderReview();
+  } else {
+    store.done[id] = 1;
+    go(cur + 1);
+  }
+  renderHome();
+});
 document.addEventListener("keydown", e => {
   if ($("v-review").hidden || e.target.closest?.("input, textarea, select") || e.ctrlKey || e.metaKey || e.altKey) return;
   const v = visible(DS.images[cur]);

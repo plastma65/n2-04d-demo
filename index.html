@@ -1,0 +1,764 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QC nhãn camera hành trình</title>
+<script>
+  // Đặt giao diện trước khi vẽ trang để không bị nháy màu.
+  (() => { let t; try { t = localStorage.getItem("qc-theme"); } catch {} if (t !== "dark" && t !== "light") t = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"; document.documentElement.dataset.theme = t; })();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Semi+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+  /* VOICE: bảng điều khiển của một hệ thống review nhãn, gọn, nói bằng lời thường.
+     IDEA: trạm soát nhãn kiểu trung tâm giám sát (Splunk, Wazuh) nhưng mang màu biển báo đường bộ.
+     PICTURE: trang Tổng quan: tiến độ phiên review, phát hiện theo mức độ, việc cần làm tiếp, đường cong bắt lỗi.
+     COLOUR and TYPE: sáng = trời xám ban ngày; tối = đường đêm xanh than. Đỏ biển cấm cho lỗi, vàng biển báo cho cảnh báo, xanh chỉ dẫn cho tiến độ; Barlow.
+     LAYOUT: thanh bên trái + các tab; trên điện thoại thanh tab nằm ngang ở trên. */
+  :root, [data-theme="light"] {
+    color-scheme: light;
+    --bg: #E9EDF1; --panel: #F7F9FB; --ink: #18253A; --side: #1B2A40; --side-ink: #E7ECF3; --side-dim: #A9B6C8; --slate: #5F6E84; --rule: #CBD3DD;
+    --sign: #0E6B4F; --sign-soft: #D5E8E0; --opened: #9FC7B6;
+    --err: #CF2E2E; --warn: #E8A317; --warn-ink: #9A6A00;
+    --missing: #CF2E2E; --wrong: #2457C5; --lowiou: #D9730D; --extra: #0E8C8C;
+    --track: #E2E7ED; --pre: #B9C3D0; --unseen: #E8D0D0; --field: #FFFFFF; --canvas: #C9D2DC;
+    --yes-bg: #F6D5D5; --yes-ink: #8E1C1C; --active-bg: #F7F9FB; --active-ink: #18253A;
+  }
+  [data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #131C29; --panel: #1B2636; --ink: #E3E9F1; --side: #0D1520; --side-ink: #DCE3EC; --side-dim: #8D9BAE; --slate: #9AA8BB; --rule: #2E3B4E;
+    --sign: #3DAE85; --sign-soft: #173A30; --opened: #2F6A55;
+    --err: #EF5A5A; --warn: #F0B53A; --warn-ink: #F0B53A;
+    --missing: #EF5A5A; --wrong: #6B93F0; --lowiou: #F0954A; --extra: #3CC4C4;
+    --track: #263345; --pre: #4A5A70; --unseen: #4A2A2E; --field: #131C29; --canvas: #2A3647;
+    --yes-bg: #4A1F22; --yes-ink: #F5B5B5; --active-bg: #1B2636; --active-ink: #E3E9F1;
+  }
+  :root { --display: "Barlow Semi Condensed", "Arial Narrow", sans-serif; --body: "Barlow", "Segoe UI", sans-serif; }
+  * { box-sizing: border-box; min-width: 0; }
+  html { background: var(--bg); color: var(--ink); }
+  body { margin: 0; font: 400 16px/1.5 var(--body); overflow-x: clip; }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  a { color: var(--sign); }
+  :focus-visible { outline: 3px solid var(--sign); outline-offset: 2px; }
+  code { font-size: .92em; overflow-wrap: anywhere; }
+  h1, h2, h3 { text-wrap: balance; }
+
+  .app { display: grid; grid-template-columns: 228px minmax(0, 1fr); min-height: 100vh; }
+  nav.side { background: var(--side); color: var(--side-ink); padding: 20px 14px; position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; gap: 4px; }
+  .brand { font: 700 22px/1.1 var(--display); margin: 0 8px 18px; }
+  .brand small { display: block; font: 400 13px/1.3 var(--body); color: var(--side-dim); margin-top: 4px; }
+  nav.side a { color: inherit; text-decoration: none; padding: 10px 12px; border-radius: 6px; font-weight: 500; display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 44px; }
+  nav.side a:hover { background: rgba(255,255,255,.07); }
+  nav.side a[aria-current="page"] { background: var(--active-bg); color: var(--active-ink); font-weight: 600; }
+  .badge { font: 600 12px/1 var(--body); background: var(--err); color: #fff; border-radius: 10px; padding: 3px 7px; }
+  .side-bottom { margin-top: auto; display: grid; gap: 10px; }
+  .theme { display: flex; align-items: center; gap: 10px; background: none; border: 1px solid rgba(255,255,255,.25); color: inherit; border-radius: 6px; padding: 8px 12px; min-height: 44px; font-weight: 500; text-align: left; }
+  .theme:hover { background: rgba(255,255,255,.07); }
+  .theme svg { width: 18px; height: 18px; flex: none; }
+  .side-foot { font-size: 13px; color: var(--side-dim); padding: 0 8px; margin: 0; }
+
+  main { padding: 26px clamp(16px, 2.6vw, 36px) 48px; }
+  .view[hidden] { display: none; }
+  .view-h { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 20px; margin-bottom: 18px; }
+  .view-h h1 { font: 700 clamp(26px, 3vw, 34px)/1.1 var(--display); margin: 0; }
+  .view-h p { margin: 4px 0 0; color: var(--slate); max-width: 72ch; }
+
+  .grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 16px; }
+  .panel { background: var(--panel); border: 1px solid var(--rule); border-radius: 6px; padding: 16px 18px; }
+  .panel h2 { font: 600 19px/1.25 var(--display); margin: 0 0 2px; }
+  .panel .sub { color: var(--slate); font-size: 14px; margin: 0 0 12px; }
+  .s12 { grid-column: span 12; } .s8 { grid-column: span 8; } .s7 { grid-column: span 7; } .s6 { grid-column: span 6; } .s5 { grid-column: span 5; } .s4 { grid-column: span 4; }
+
+  .big { font: 700 40px/1 var(--display); }
+  .bigrow { display: flex; flex-wrap: wrap; gap: 14px 36px; align-items: flex-end; }
+  .bigrow div span { display: block; color: var(--slate); font-size: 14px; margin-top: 4px; }
+  .meter { height: 12px; background: var(--rule); border-radius: 6px; overflow: hidden; display: flex; margin: 14px 0 6px; }
+  .meter i { display: block; height: 100%; }
+  .hb { display: grid; grid-template-columns: minmax(90px, 30%) minmax(0, 1fr) auto; gap: 6px 10px; align-items: center; font-size: 15px; }
+  .hb .track { height: 14px; background: var(--track); border-radius: 3px; overflow: hidden; display: flex; }
+  .hb .track i { display: block; height: 100%; }
+  .hb .v { font: 600 16px/1 var(--display); text-align: right; white-space: nowrap; }
+  .keyrow { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; color: var(--slate); margin-top: 10px; }
+  .keyrow span { display: inline-flex; align-items: center; gap: 6px; }
+  .sw { width: 12px; height: 12px; border-radius: 2px; display: inline-block; flex: none; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; flex: none; }
+
+  .list { list-style: none; margin: 0; padding: 0; }
+  .list li { display: flex; gap: 10px; align-items: center; padding: 9px 0; border-bottom: 1px solid var(--rule); font-size: 15px; }
+  .list li:last-child { border-bottom: 0; }
+  .list .r { font: 700 18px/1 var(--display); width: 34px; flex: none; }
+  .list .grow { flex: 1; }
+  .chips { display: flex; gap: 8px; font-size: 13px; flex-wrap: wrap; }
+  .chips span { display: inline-flex; align-items: center; gap: 3px; }
+  .muted { color: var(--slate); }
+  .empty { color: var(--slate); padding: 10px 0; }
+  .time { font-size: 13px; color: var(--slate); white-space: nowrap; }
+  .tag { font: 600 12px/1 var(--body); padding: 3px 7px; border-radius: 10px; white-space: nowrap; }
+  .tag.yes { background: var(--yes-bg); color: var(--yes-ink); } .tag.no { background: var(--track); color: var(--slate); }
+
+  .fig { position: relative; height: 240px; }
+  .fig svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+
+  .btn { border: 2px solid var(--ink); background: var(--panel); border-radius: 6px; padding: 8px 14px; font-weight: 600; min-height: 42px; }
+  .btn.solid { background: var(--ink); color: var(--panel); }
+  .btn.small { min-height: 34px; padding: 4px 10px; font-size: 14px; }
+  .btn:disabled { opacity: .45; cursor: default; }
+
+  /* Review */
+  .desk { display: grid; grid-template-columns: 236px minmax(0, 1fr) 340px; gap: 16px; }
+  .queue, .finds { display: flex; flex-direction: column; max-height: calc(100vh - 150px); }
+  .queue ol, .finds ul { list-style: none; margin: 0; padding: 0; overflow-y: auto; border-top: 1px solid var(--rule); flex: 1; }
+  .col-h { font-weight: 600; font-size: 14px; color: var(--slate); margin: 0 0 8px; }
+  .queue li button { width: 100%; text-align: left; border: 0; border-bottom: 1px solid var(--rule); background: none; padding: 8px 6px 8px 10px; display: grid; grid-template-columns: 34px 1fr auto; gap: 2px 8px; align-items: center; }
+  .queue li button[aria-current="true"] { background: var(--panel); box-shadow: inset 4px 0 0 var(--ink); }
+  .q-rank { font: 700 18px/1 var(--display); } .q-id { font-size: 13px; color: var(--slate); }
+  .q-state { font-size: 12px; color: var(--sign); font-weight: 600; } .q-chips { grid-column: 2 / 4; }
+  .stage { display: flex; flex-direction: column; gap: 10px; }
+  .stage-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }
+  .stage-h h2 { font: 600 24px/1.15 var(--display); margin: 0; } .stage-h .meta { color: var(--slate); font-size: 14px; }
+  .canvas { background: var(--canvas); border-radius: 4px; overflow: hidden; }
+  .canvas svg { display: block; width: 100%; height: auto; }
+  .toggles { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 14px; align-items: center; }
+  .toggles label { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
+  .toggles input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--sign); }
+  .toggles input[type=range] { width: 120px; accent-color: var(--sign); }
+  .keys { font-size: 13px; color: var(--slate); margin: 0; }
+  kbd { font: 600 12px/1 var(--body); border: 1px solid var(--slate); border-bottom-width: 2px; border-radius: 3px; padding: 2px 5px; background: var(--panel); }
+  .finds li { border-bottom: 1px solid var(--rule); padding: 10px 4px 10px 12px; position: relative; }
+  .finds li::before { content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 4px; border-radius: 2px; background: var(--c); }
+  .finds li[aria-selected="true"] { background: var(--panel); }
+  .f-t { font: 600 17px/1.2 var(--display); display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+  .f-t small { font: 500 13px/1 var(--body); color: var(--slate); }
+  .f-d { font-size: 14px; margin: 2px 0 8px; }
+  .f-acts { display: flex; gap: 6px; }
+  .f-acts button { flex: 1; border: 2px solid var(--ink); background: var(--panel); border-radius: 5px; padding: 6px 4px; font-size: 14px; font-weight: 600; min-height: 36px; }
+  .f-acts button[aria-pressed="true"].yes { background: var(--err); border-color: var(--err); color: #fff; }
+  .f-acts button[aria-pressed="true"].no { background: var(--slate); border-color: var(--slate); color: var(--bg); }
+  .fix { margin-top: 8px; display: grid; gap: 6px; font-size: 14px; }
+  .fix select, .fix input { border: 1px solid var(--slate); border-radius: 4px; padding: 6px 8px; background: var(--field); min-height: 36px; font-size: 16px; }
+  .fix .two { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .done-img { margin-top: 10px; width: 100%; }
+
+  /* Red team, model */
+  .seg { display: inline-flex; border: 2px solid var(--ink); border-radius: 6px; overflow: hidden; }
+  .seg input { position: absolute; opacity: 0; pointer-events: none; }
+  .seg label { font: 600 17px/1 var(--display); padding: 10px 16px; cursor: pointer; border-left: 2px solid var(--ink); background: var(--panel); }
+  .seg label:first-of-type { border-left: 0; }
+  .seg input:checked + label { background: var(--ink); color: var(--panel); }
+  .seg input:focus-visible + label { outline: 3px solid var(--sign); outline-offset: -5px; }
+  .ph { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 8px 16px; }
+  .seg.small label { font-size: 15px; padding: 7px 11px; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  fieldset { border: 0; margin: 0; padding: 0; }
+  legend { font-weight: 600; font-size: 14px; color: var(--slate); margin-bottom: 8px; padding: 0; }
+  .controls { display: flex; flex-wrap: wrap; gap: 14px 28px; align-items: flex-end; }
+  .road svg { display: block; width: 100%; height: 110px; }
+  .axis { display: flex; justify-content: space-between; font-size: 13px; color: var(--slate); margin-top: 4px; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 9px 10px 9px 0; border-bottom: 1px solid var(--rule); font-size: 15px; }
+  th { font-weight: 600; font-size: 13px; color: var(--slate); }
+  .num { text-align: right; padding-right: 0; padding-left: 10px; white-space: nowrap; }
+  td.num { font: 600 17px/1 var(--display); }
+  tr.best td { background: var(--sign-soft); }
+  .pair { display: grid; grid-template-columns: minmax(110px, 34%) minmax(0, 1fr) 92px; gap: 4px 10px; align-items: center; font-size: 15px; }
+  .pair .bars { display: grid; gap: 3px; }
+  .pair .bars i { display: block; height: 10px; border-radius: 2px; }
+  .pair .v { font: 600 15px/1.15 var(--display); text-align: right; white-space: nowrap; }
+
+  /* Dữ liệu */
+  .form label { display: block; font-weight: 600; margin: 12px 0 4px; }
+  .form label span { font-weight: 400; color: var(--slate); }
+  .form input[type=file] { width: 100%; font-size: 15px; }
+  .err { color: var(--err); font-weight: 600; min-height: 1.5em; margin-top: 10px; white-space: pre-line; }
+  .ok { color: var(--sign); font-weight: 600; }
+  .out { display: grid; gap: 14px; }
+  .out .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .out h3 { font: 600 17px/1.2 var(--display); margin: 0; flex: 1 1 200px; }
+  textarea.copy { width: 100%; height: 120px; font: 12px/1.4 Consolas, monospace; display: none; background: var(--field); }
+
+  @media (prefers-reduced-motion: no-preference) { .meter i, .hb .track i { transition: width .35s ease; } }
+  @media (max-width: 1240px) { .desk { grid-template-columns: 210px minmax(0, 1fr); } .finds { grid-column: 1 / -1; max-height: none; } }
+  @media (max-width: 1000px) { .s8, .s7, .s6, .s5, .s4 { grid-column: span 12; } }
+  @media (max-width: 760px) {
+    .app { grid-template-columns: minmax(0, 1fr); }
+    nav.side { position: sticky; height: auto; flex-direction: row; overflow-x: auto; padding: 8px 10px; gap: 4px; z-index: 5; }
+    .brand, .side-foot { display: none; }
+    .side-bottom { margin: 0; }
+    .theme { white-space: nowrap; border-color: transparent; }
+    nav.side a { flex: none; white-space: nowrap; }
+    .desk { grid-template-columns: minmax(0, 1fr); }
+    .stage { order: 1; } .finds { order: 2; } .queue { order: 3; max-height: 50vh; }
+    .keys, #axis-mid { display: none; }
+    .big { font-size: 32px; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="side" aria-label="Các mục">
+    <p class="brand">QC nhãn<small>Ảnh camera hành trình BDD100K</small></p>
+    <a href="#tong-quan" data-v="tong-quan">Tổng quan</a>
+    <a href="#review" data-v="review">Hàng đợi review <span class="badge" id="nav-left"></span></a>
+    <a href="#phan-tich" data-v="phan-tich">Phân tích nhãn</a>
+    <a href="#model" data-v="model">Model</a>
+    <a href="#red-team" data-v="red-team">Thử thách red team</a>
+    <a href="#du-lieu" data-v="du-lieu">Dữ liệu và xuất file</a>
+    <div class="side-bottom">
+      <button class="theme" id="theme" type="button" aria-pressed="false"></button>
+      <p class="side-foot" id="side-src"></p>
+    </div>
+  </nav>
+
+  <main>
+    <!-- TỔNG QUAN -->
+    <section class="view" id="v-tong-quan" aria-labelledby="h-tq">
+      <div class="view-h"><div><h1 id="h-tq">Tổng quan phiên review</h1><p id="tq-sub"></p></div><button class="btn solid" id="tq-go">Soát tiếp</button></div>
+      <div class="grid">
+        <div class="panel s8">
+          <h2>Tiến độ soát</h2>
+          <p class="sub">Reviewer chỉ cần soát phần đầu hàng đợi, nơi tập trung ảnh đáng ngờ nhất.</p>
+          <div class="bigrow" id="tq-big"></div>
+          <div class="meter" id="tq-meter" role="img"></div>
+          <div class="keyrow"><span><i class="sw" style="background:var(--sign)"></i>Ảnh đã soát xong</span><span><i class="sw" style="background:var(--opened)"></i>Ảnh đã mở, còn dở</span><span><i class="sw" style="background:var(--rule)"></i>Chưa mở</span></div>
+        </div>
+        <div class="panel s4">
+          <h2>Kết quả các quyết định</h2>
+          <p class="sub">Trong số phát hiện reviewer đã xem.</p>
+          <div id="tq-dec"></div>
+        </div>
+
+        <div class="panel s5">
+          <h2>Phát hiện theo mức độ</h2>
+          <p class="sub" id="tq-sev-sub"></p>
+          <div id="tq-sev"></div>
+          <div class="hb" id="tq-type" style="margin-top:14px"></div>
+        </div>
+        <div class="panel s7">
+          <h2>Ảnh cần soát tiếp</h2>
+          <p class="sub">Năm ảnh chưa soát xong, xếp theo mức nghi ngờ.</p>
+          <ul class="list" id="tq-next"></ul>
+        </div>
+
+        <div class="panel s7">
+          <div class="ph">
+            <div><h2>Soát bao nhiêu ảnh thì bắt được bao nhiêu lỗi</h2>
+            <p class="sub">Chọn mức soát theo budget của đội review. Đường cong vẽ một lần cài lỗi (kịch bản A, seed 100) nên lệch nhẹ so với bảng, là trung bình 3 lần.</p></div>
+            <fieldset><legend class="sr">Mức soát</legend><div class="seg small" id="bk"><input type="radio" name="bk" id="bk-5" value="5"><label for="bk-5">5%</label><input type="radio" name="bk" id="bk-10" value="10"><label for="bk-10">10%</label><input type="radio" name="bk" id="bk-20" value="20" checked><label for="bk-20">20%</label><input type="radio" name="bk" id="bk-50" value="50"><label for="bk-50">50%</label></div></fieldset>
+          </div>
+          <div class="fig" id="tq-curve"></div>
+          <div class="keyrow"><span><i class="sw" style="background:var(--err)"></i>Soát theo hàng đợi của công cụ</span><span><i class="sw" style="background:var(--slate)"></i>Soát ngẫu nhiên</span></div>
+          <table style="margin-top:12px"><caption class="sub" id="tq-budget-cap" style="text-align:left"></caption><thead><tr><th>Kịch bản</th><th class="num">Bắt được</th><th class="num">Ngẫu nhiên</th><th class="num">Báo đúng</th></tr></thead><tbody id="tq-budget"></tbody></table>
+        </div>
+        <div class="panel s5">
+          <h2>Hoạt động gần đây</h2>
+          <p class="sub">Các quyết định mới nhất của reviewer.</p>
+          <ul class="list" id="tq-log"></ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- REVIEW -->
+    <section class="view" id="v-review" aria-labelledby="h-rv" hidden>
+      <div class="view-h"><div><h1 id="h-rv">Hàng đợi review</h1><p>Soát từng ảnh, xác nhận phát hiện nào là lỗi thật và chọn cách sửa. Tiến độ tự lưu trong trình duyệt này.</p></div></div>
+      <div class="desk">
+        <section class="queue" aria-label="Hàng đợi ảnh"><p class="col-h">Ảnh đáng ngờ nhất ở trên</p><ol id="queue"></ol></section>
+        <section class="stage" aria-label="Ảnh đang xem">
+          <div class="stage-h"><h2 id="img-title"></h2><span class="meta" id="img-meta"></span></div>
+          <div class="canvas"><svg id="img-svg" role="img" aria-label="Ảnh và các box"></svg></div>
+          <div class="toggles">
+            <label><input type="checkbox" id="t-zoom" checked> Phóng to chỗ đang chọn</label>
+            <label><input type="checkbox" id="t-labels" checked> Nhãn người gán</label>
+            <label><input type="checkbox" id="t-warn" checked> Cảnh báo</label>
+            <label>Ẩn phát hiện có xác suất lỗi dưới <input type="range" id="t-min" min="0" max="0.5" step="0.01" value="0.05"> <output id="t-min-v"></output></label>
+          </div>
+          <div class="keyrow"><span><i class="sw" style="background:#5E6C82"></i>Nhãn người gán</span><span><i class="sw" style="background:var(--missing)"></i>Thiếu nhãn</span><span><i class="sw" style="background:var(--wrong)"></i>Sai class</span><span><i class="sw" style="background:var(--lowiou)"></i>Box lệch</span><span><i class="sw" style="background:var(--extra)"></i>Box thừa (cảnh báo)</span></div>
+          <p class="keys"><kbd>↑</kbd><kbd>↓</kbd> chọn phát hiện, <kbd>L</kbd> lỗi thật, <kbd>K</kbd> không phải lỗi, <kbd>←</kbd><kbd>→</kbd> ảnh trước hoặc sau</p>
+        </section>
+        <section class="finds" aria-label="Phát hiện của QC">
+          <p class="col-h" id="finds-h"></p>
+          <ul id="finds" role="listbox" aria-label="Phát hiện trong ảnh"></ul>
+          <button class="btn done-img" id="done-img">Xong ảnh này, sang ảnh sau</button>
+        </section>
+      </div>
+    </section>
+
+    <!-- PHÂN TÍCH -->
+    <section class="view" id="v-phan-tich" aria-labelledby="h-pt" hidden>
+      <div class="view-h"><div><h1 id="h-pt">Phân tích nhãn gốc BDD100K</h1><p id="pt-sub"></p></div></div>
+      <div class="grid">
+        <div class="panel s6"><h2>Class hay bị nhầm nhất là car và truck</h2><p class="sub">Số cặp nhãn người gán khác class với model, tính trên mọi phát hiện sai class.</p><div class="hb" id="pt-pairs"></div></div>
+        <div class="panel s6"><h2>Phát hiện theo class</h2><p class="sub">Chỉ tính phát hiện có xác suất lỗi từ 5%.</p><div class="hb" id="pt-cls"></div><div class="keyrow" id="pt-cls-key"></div></div>
+        <div class="panel s6"><h2>Vật càng nhỏ càng dễ có vấn đề</h2><p class="sub">Phát hiện theo cạnh box (căn bậc hai diện tích), xác suất lỗi từ 5%.</p><div class="hb" id="pt-size"></div></div>
+        <div class="panel s6"><h2>Ảnh đêm bị đẩy lên đầu hàng đợi nhiều hơn</h2><p class="sub">So tỉ lệ ảnh đêm trong cả bộ và trong 200 ảnh đầu hàng đợi.</p><table id="pt-tod"></table></div>
+        <div class="panel s12"><h2>Phần lớn ảnh có mức nghi ngờ thấp</h2><p class="sub">Số ảnh theo điểm nghi ngờ (tổng xác suất lỗi của các phát hiện trong ảnh). Chỉ một phần nhỏ ảnh cần soát kỹ.</p><div class="hb" id="pt-hist"></div></div>
+      </div>
+    </section>
+
+    <!-- MODEL -->
+    <section class="view" id="v-model" aria-labelledby="h-md" hidden>
+      <div class="view-h"><div><h1 id="h-md">Model YOLO26s trước và sau fine-tune</h1><p>Fine-tune trên 4.750 ảnh BDD100K train (Kaggle, GPU T4, dừng ở epoch 43, dùng epoch 33). Đánh giá trên 1.000 ảnh val không dùng để train.</p></div></div>
+      <div class="grid">
+        <div class="panel s7"><h2>Fine-tune giúp nhiều nhất ở ảnh đêm (+17 điểm mAP50)</h2><p class="sub">mAP50 và AP theo điều kiện. Thanh nhạt: pretrained; thanh đậm: fine-tuned.</p><div id="md-cond"></div></div>
+        <div class="panel s5"><h2>Theo class: car và truck tăng mạnh, motor giảm</h2><p class="sub">AP từng class (mAP50-95 theo COCO).</p><div id="md-cls"></div></div>
+        <div class="panel s12"><h2>Model thấy được bao nhiêu box người gán, theo kích thước</h2><p class="sub">Tỉ lệ box người gán có box model trùng ít nhất 50% (độ tin cậy từ 25%). Vật dưới 24 px chỉ thấy khoảng một nửa, nên lỗi ở vật nhỏ khó bắt.</p><div class="hb" id="md-size"></div></div>
+      </div>
+    </section>
+
+    <!-- RED TEAM -->
+    <section class="view" id="v-red-team" aria-labelledby="h-rt" hidden>
+      <div class="view-h"><div><h1 id="h-rt">Thử thách red team: cài lỗi có chủ đích</h1><p>Nhóm tự cài lỗi vào 20% số ảnh theo 4 kịch bản rồi đo công cụ bắt lại được bao nhiêu.</p></div>
+        <div class="controls">
+          <fieldset><legend>Kịch bản</legend><div class="seg" id="sc"><input type="radio" name="sc" id="sc-A" value="A" checked><label for="sc-A">A</label><input type="radio" name="sc" id="sc-B" value="B"><label for="sc-B">B</label><input type="radio" name="sc" id="sc-C" value="C"><label for="sc-C">C</label><input type="radio" name="sc" id="sc-D" value="D"><label for="sc-D">D</label></div></fieldset>
+          <fieldset><legend>Reviewer soát</legend><div class="seg" id="kk"><input type="radio" name="k" id="k-5" value="5"><label for="k-5">5%</label><input type="radio" name="k" id="k-10" value="10"><label for="k-10">10%</label><input type="radio" name="k" id="k-20" value="20" checked><label for="k-20">20%</label><input type="radio" name="k" id="k-50" value="50"><label for="k-50">50% ảnh</label></div></fieldset>
+        </div>
+      </div>
+      <div class="grid">
+        <div class="panel s12"><h2 id="rt-head"></h2><p class="sub" id="rt-note"></p>
+          <div class="road"><svg id="road" viewBox="0 0 1000 110" preserveAspectRatio="none" role="img" aria-label="Hàng đợi 1.000 ảnh; mỗi vạch là một ảnh có lỗi bị cài"></svg>
+          <div class="axis"><span>Ảnh đáng ngờ nhất</span><span id="axis-mid"></span><span>Ảnh thứ 1.000</span></div></div>
+          <div class="keyrow"><span><i class="sw" style="background:var(--sign-soft);outline:1px solid var(--sign)"></i>Phần reviewer soát</span><span><i class="sw" style="background:var(--err)"></i>Lỗi bắt được</span><span><i class="sw" style="background:var(--warn)"></i>Lỗi lọt</span></div>
+        </div>
+        <div class="panel s6"><h2>Bắt lỗi theo phần hàng đợi đã soát</h2><p class="sub">Một lần cài lỗi (seed 100), cách chạy tốt nhất của kịch bản.</p><div class="fig" id="rt-curve"></div></div>
+        <div class="panel s6"><h2>So bốn cách chạy</h2><p class="sub">Trung bình 3 lần cài lỗi (seed 100–102).</p><table><thead><tr><th>Cách chạy</th><th class="num" id="th-r"></th><th class="num" id="th-p"></th></tr></thead><tbody id="rt-met"></tbody></table></div>
+        <div class="panel s12"><h2>Loại lỗi nào dễ lọt</h2><p class="sub">Phần lỗi bắt được khi soát 20% ảnh, theo loại lỗi (model fine-tuned, rank.py; trung bình seed 100–102).</p><div class="hb" id="rt-type"></div></div>
+      </div>
+    </section>
+
+    <!-- DỮ LIỆU -->
+    <section class="view" id="v-du-lieu" aria-labelledby="h-dl" hidden>
+      <div class="view-h"><div><h1 id="h-dl">Dữ liệu và xuất file</h1><p id="dl-src"></p></div></div>
+      <div class="grid">
+        <div class="panel s6 form">
+          <h2>Mở dữ liệu của nhóm</h2>
+          <p class="sub">File theo định dạng chung trong <code>AGENTS.md</code> mục 4. File chỉ được đọc trong trình duyệt này, không gửi đi đâu.</p>
+          <form id="form-data">
+            <label for="f-labels">Nhãn người gán <span>(gt_clean.json hoặc X.json)</span></label><input type="file" id="f-labels" accept=".json" required>
+            <label for="f-qc">Phát hiện của QC <span>(qc_findings.json)</span></label><input type="file" id="f-qc" accept=".json" required>
+            <label for="f-queue">Hàng đợi <span>(queue.csv, có thể bỏ trống)</span></label><input type="file" id="f-queue" accept=".csv">
+            <div class="err" id="data-err" role="alert"></div>
+            <button type="submit" class="btn solid">Mở dữ liệu</button>
+            <button type="button" class="btn" id="use-sample">Dùng lại dữ liệu mẫu</button>
+          </form>
+          <label for="img-dir" style="margin-top:22px">Thư mục ảnh <span>(để thay nền trơn bằng ảnh thật)</span></label>
+          <input type="file" id="img-dir" webkitdirectory multiple accept="image/*">
+          <p class="ok" id="img-ok"></p>
+        </div>
+        <div class="panel s6">
+          <h2>Xuất kết quả</h2>
+          <p class="sub" id="exp-sum"></p>
+          <div class="out" id="outs"></div>
+          <p class="sub" id="exp-note" style="margin-top:14px"></p>
+          <h2 style="margin-top:24px">Làm lại từ đầu</h2>
+          <p class="sub">Xoá mọi quyết định và đánh dấu đã soát của bộ dữ liệu đang mở.</p>
+          <button class="btn" id="reset">Xoá tiến độ review</button>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script src="sample.js"></script>
+<script src="data.js"></script>
+<script src="analysis.js"></script>
+<script>
+{
+const NS = "http://www.w3.org/2000/svg";
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const num = v => Number(v).toLocaleString("vi-VN");
+const pct = (v, d = 1) => Number(v).toLocaleString("vi-VN", { minimumFractionDigits: d, maximumFractionDigits: d }) + "%";
+const svgEl = (t, a) => { const n = document.createElementNS(NS, t); for (const k in a) n.setAttribute(k, a[k]); return n; };
+const inView = (box, item) => { if (!item) return; const t = item.offsetTop - box.offsetTop, b = t + item.offsetHeight; if (t < box.scrollTop) box.scrollTop = t; else if (b > box.scrollTop + box.clientHeight) box.scrollTop = b - box.clientHeight; };
+const now = () => { const d = new Date(), p = n => String(n).padStart(2, "0"); return `${p(d.getHours())}:${p(d.getMinutes())} ${p(d.getDate())}/${p(d.getMonth() + 1)}`; };
+const framed = window.self !== window.top;
+
+// ===== Giao diện sáng / tối =====
+const ICON = {
+  dark: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z" fill="currentColor"/></svg>`,
+  light: `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.5" fill="currentColor"/><g stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></g></svg>`
+};
+function paintTheme() {
+  const dark = document.documentElement.dataset.theme === "dark", b = $("theme");
+  b.innerHTML = dark ? ICON.light + "Chuyển sang nền sáng" : ICON.dark + "Chuyển sang nền tối";
+  b.setAttribute("aria-pressed", dark);
+}
+$("theme").addEventListener("click", () => {
+  const t = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  document.documentElement.dataset.theme = t; try { localStorage.setItem("qc-theme", t); } catch {}
+  paintTheme();
+});
+paintTheme();
+
+const TYPES = {
+  MISSING: { name: "Thiếu nhãn", c: "var(--missing)" }, WRONG_CLASS: { name: "Sai class", c: "var(--wrong)" },
+  LOW_IOU: { name: "Box lệch", c: "var(--lowiou)" }, EXTRA: { name: "Box thừa", c: "var(--extra)" }
+};
+const CLASSES = ["car", "person", "truck", "bus", "bike", "motor", "rider"];
+const FIXES = {
+  MISSING: [["them_box", "Thêm box theo model"], ["ghi_chu", "Chỉ ghi chú cho người gán"]],
+  WRONG_CLASS: [["doi_class", "Đổi class"], ["ghi_chu", "Chỉ ghi chú cho người gán"]],
+  LOW_IOU: [["ve_lai", "Người gán vẽ lại box"], ["ghi_chu", "Chỉ ghi chú"]],
+  EXTRA: [["xoa_box", "Xoá box này"], ["ghi_chu", "Chỉ ghi chú cho người gán"]]
+};
+const VI = { daytime: "ban ngày", night: "ban đêm", "dawn/dusk": "bình minh hoặc hoàng hôn", clear: "trời quang", overcast: "nhiều mây", "partly cloudy": "có mây", rainy: "mưa", snowy: "tuyết", foggy: "sương mù" };
+function describe(f) {
+  const conf = f.conf != null ? `, độ tin cậy ${pct(f.conf * 100, 0)}` : "";
+  if (f.type === "MISSING") return `Model thấy ${f.pred || "vật"}${conf} nhưng chưa có box người gán.`;
+  if (f.type === "WRONG_CLASS") return `Nhãn ghi ${f.label}, model nói ${f.pred}${conf}.`;
+  if (f.type === "LOW_IOU") return `Box ${f.label} chỉ trùng ${pct((f.iou || 0) * 100, 0)} với box model.`;
+  return `Model không thấy gì ở box ${f.label}. Có thể model bỏ sót, xem ảnh để quyết định.`;
+}
+
+// ===== Dữ liệu và lưu trữ =====
+let DS, store = {}, cur = 0, sel = 0, imgURLs = {};
+const ui = { labels: true, warn: true, min: 0.05, zoom: true };
+function fromSample(S) {
+  return { key: "sample-v2", sample: true, source: `Dữ liệu mẫu: 200 ảnh đầu hàng đợi trong ${num(S.n_images)} ảnh BDD100K val, model fine-tuned`,
+    images: S.images.map(im => ({ id: im.id, rank: im.rank, w: im.w, h: im.h, time: im.time, weather: im.weather,
+      boxes: im.boxes.map(([id, cls, x1, y1, x2, y2]) => ({ id, cls, b: [x1, y1, x2, y2] })),
+      finds: im.findings.map(([type, sev, x1, y1, x2, y2, label, pred, iou, conf, score]) => ({ type, sev, b: [x1, y1, x2, y2], label, pred, iou, conf, score })) })) };
+}
+const storeKey = () => "qc-review:" + DS.key;
+function loadStore() { try { store = JSON.parse(localStorage.getItem(storeKey()) || "{}"); } catch { store = {}; } store.dec ||= {}; store.done ||= {}; store.open ||= {}; }
+function saveStore() { try { localStorage.setItem(storeKey(), JSON.stringify(store)); } catch {} }
+const fkey = (im, i) => im.id + "#" + i;
+const visible = im => im.finds.map((f, i) => ({ f, i })).filter(({ f }) => (ui.warn || f.sev !== "canh_bao") && (f.score == null || f.score >= ui.min));
+function setData(ds) { DS = ds; loadStore(); cur = 0; sel = 0; $("side-src").textContent = DS.source; $("dl-src").textContent = DS.source; refresh(); }
+
+// ===== Điều hướng =====
+const VIEWS = ["tong-quan", "review", "phan-tich", "model", "red-team", "du-lieu"];
+function route() {
+  const v = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : "tong-quan";
+  VIEWS.forEach(x => $("v-" + x).hidden = x !== v);
+  document.querySelectorAll("nav.side a").forEach(a => a.setAttribute("aria-current", a.dataset.v === v ? "page" : "false"));
+  renderHome();
+  if (v === "review") renderReview();
+  if (v === "red-team") renderRT();
+  if (v === "du-lieu") renderData();
+  requestAnimationFrame(drawCurves);
+}
+addEventListener("hashchange", route);
+function refresh() { route(); }
+
+// ===== Tổng quan =====
+function stats() {
+  const n = DS.images.length, done = DS.images.filter(im => store.done[im.id]).length;
+  const opened = DS.images.filter(im => !store.done[im.id] && store.open[im.id]).length;
+  const decs = Object.values(store.dec), yes = decs.filter(d => d.d === "loi").length;
+  return { n, done, opened, decs: decs.length, yes, no: decs.length - yes };
+}
+function chipsFor(im) {
+  const c = {}; visible(im).forEach(({ f }) => c[f.type] = (c[f.type] || 0) + 1);
+  return Object.keys(TYPES).filter(t => c[t]).map(t => `<span title="${TYPES[t].name}"><i class="dot" style="background:${TYPES[t].c}"></i>${c[t]}</span>`).join("") || "<span>Không còn phát hiện</span>";
+}
+function hbar(rows, max) {
+  return rows.map(([label, parts, value]) => `<span>${esc(label)}</span><span class="track">${parts.map(([v, c]) => `<i style="width:${100 * v / max}%;background:${c}"></i>`).join("")}</span><span class="v">${value}</span>`).join("");
+}
+function renderHome() {
+  const s = stats(), left = s.n - s.done;
+  $("nav-left").textContent = left ? num(left) : "";
+  if ($("v-tong-quan").hidden) return;
+  $("tq-sub").textContent = DS.source + ".";
+  $("tq-big").innerHTML = `<div><b class="big">${num(s.done)}/${num(s.n)}</b><span>ảnh đã soát xong</span></div><div><b class="big">${num(s.decs)}</b><span>phát hiện đã quyết định</span></div><div><b class="big">${num(left)}</b><span>ảnh còn lại</span></div>`;
+  $("tq-meter").innerHTML = `<i style="width:${100 * s.done / s.n}%;background:var(--sign)"></i><i style="width:${100 * s.opened / s.n}%;background:var(--opened)"></i>`;
+  $("tq-meter").setAttribute("aria-label", `Đã soát ${s.done} trên ${s.n} ảnh`);
+  $("tq-dec").innerHTML = s.decs ? `<div class="bigrow"><div><b class="big" style="color:var(--err)">${num(s.yes)}</b><span>lỗi thật</span></div><div><b class="big" style="color:var(--slate)">${num(s.no)}</b><span>không phải lỗi</span></div></div>
+    <p style="margin:14px 0 0">Cứ 10 phát hiện reviewer xem thì khoảng <b>${Math.round(10 * s.yes / s.decs)}</b> là lỗi thật.</p>`
+    : `<p class="empty">Chưa có quyết định nào. Mở <a href="#review">Hàng đợi review</a> và bấm “Lỗi thật” hoặc “Không phải lỗi” cho từng phát hiện.</p>`;
+
+  const all = DS.images.flatMap(im => visible(im).map(x => x.f));
+  const loi = all.filter(f => f.sev !== "canh_bao").length, cb = all.length - loi;
+  $("tq-sev-sub").textContent = `${num(all.length)} phát hiện trong ${num(s.n)} ảnh đang mở (xác suất lỗi từ ${pct(ui.min * 100, 0)}).`;
+  $("tq-sev").innerHTML = `<div class="bigrow"><div><b class="big" style="color:var(--err)">${num(loi)}</b><span>lỗi</span></div><div><b class="big" style="color:var(--warn-ink)">${num(cb)}</b><span>cảnh báo (box thừa, model có thể bỏ sót)</span></div></div>
+    <div class="meter"><i style="width:${100 * loi / Math.max(1, all.length)}%;background:var(--err)"></i><i style="width:${100 * cb / Math.max(1, all.length)}%;background:var(--warn)"></i></div>`;
+  const ct = {}; all.forEach(f => ct[f.type] = (ct[f.type] || 0) + 1);
+  const mx = Math.max(1, ...Object.values(ct));
+  $("tq-type").innerHTML = hbar(Object.keys(TYPES).map(t => [TYPES[t].name, [[ct[t] || 0, TYPES[t].c]], num(ct[t] || 0)]), mx);
+
+  const next = DS.images.map((im, k) => ({ im, k })).filter(({ im }) => !store.done[im.id]).slice(0, 5);
+  $("tq-next").innerHTML = next.length ? next.map(({ im, k }) => `<li><span class="r">${im.rank}</span><span class="grow"><span class="muted" style="font-size:13px">${esc(im.id)}${im.time === "night" ? ", ban đêm" : ""}</span><span class="chips">${chipsFor(im)}</span></span><button class="btn small" data-k="${k}">Soát</button></li>`).join("")
+    : `<li class="empty">Đã soát xong mọi ảnh trong hàng đợi. Xuất kết quả ở mục Dữ liệu và xuất file.</li>`;
+
+  const log = Object.entries(store.dec).filter(([, d]) => d.t).sort((a, b) => b[1].ts - a[1].ts).slice(0, 7);
+  $("tq-log").innerHTML = log.length ? log.map(([k, d]) => {
+    const [id, i] = k.split("#"), im = DS.images.find(x => x.id === id), f = im?.finds[+i];
+    return `<li><span class="tag ${d.d === "loi" ? "yes" : "no"}">${d.d === "loi" ? "Lỗi thật" : "Không phải lỗi"}</span><span class="grow">${f ? TYPES[f.type].name + " " + esc(f.label || f.pred || "") : ""}<br><span class="muted" style="font-size:13px">Hạng ${im ? im.rank : "?"}, ${esc(id.slice(0, 17))}</span></span><span class="time">${esc(d.t)}</span></li>`;
+  }).join("") : `<li class="empty">Chưa có hoạt động nào.</li>`;
+}
+$("tq-next").addEventListener("click", e => { const b = e.target.closest("button[data-k]"); if (b) { cur = +b.dataset.k; sel = 0; location.hash = "review"; } });
+$("tq-go").addEventListener("click", () => { const k = DS.images.findIndex(im => !store.done[im.id]); cur = k < 0 ? 0 : k; sel = 0; location.hash = "review"; });
+
+// Đường cong bắt lỗi (dùng chung cho Tổng quan và Red team)
+function curveData(sc) {
+  const d = window.DEMO[sc], n = d.n_images, add = new Array(n + 1).fill(0);
+  d.strip.forEach(([r, , m]) => add[r] += m);
+  const pts = []; let c = 0;
+  for (let r = 0; r <= n; r++) { c += add[r]; if (r % 10 === 0 || r === n) pts.push([r / n, c / d.n_errors]); }
+  return pts;
+}
+function drawCurve(box, sc, k) {
+  const W = box.clientWidth, H = box.clientHeight; if (!W) return;
+  const m = { l: 44, r: 14, t: 12, b: 34 }, w = W - m.l - m.r, h = H - m.t - m.b;
+  const X = v => m.l + v * w, Y = v => m.t + (1 - v) * h, pts = curveData(sc);
+  const at = pts.find(p => p[0] >= k / 100)[1], small = W < 420;
+  let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Soát ${k}% ảnh bắt được ${Math.round(at * 100)}% lỗi, soát ngẫu nhiên bắt được ${k}%">`;
+  [0, .25, .5, .75, 1].forEach(v => s += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--rule)"/><text x="${m.l - 8}" y="${Y(v) + 4}" text-anchor="end" font-size="12" fill="var(--slate)">${v * 100}%</text>`);
+  (small ? [0, .5, 1] : [0, .2, .4, .6, .8, 1]).forEach(v => s += `<text x="${X(v)}" y="${H - 14}" text-anchor="middle" font-size="12" fill="var(--slate)">${Math.round(v * 100)}%</text>`);
+  s += `<text x="${m.l + w / 2}" y="${H}" text-anchor="middle" font-size="12" fill="var(--slate)">phần ảnh đã soát</text>`;
+  s += `<line x1="${X(0)}" y1="${Y(0)}" x2="${X(1)}" y2="${Y(1)}" stroke="var(--slate)" stroke-width="2" stroke-dasharray="5 5"/>`;
+  s += `<path d="M${pts.map(p => X(p[0]).toFixed(1) + "," + Y(p[1]).toFixed(1)).join("L")}" fill="none" stroke="var(--err)" stroke-width="3"/>`;
+  const px = X(k / 100), py = Y(at), right = px > W * .42;
+  s += `<line x1="${px}" x2="${px}" y1="${Y(0)}" y2="${py}" stroke="var(--ink)" stroke-dasharray="3 3"/><circle cx="${px}" cy="${py}" r="5" fill="var(--err)" stroke="var(--panel)" stroke-width="2"/>`;
+  s += `<text x="${px + (right ? -10 : 10)}" y="${py - 10}" text-anchor="${right ? "end" : "start"}" font-size="14" font-weight="600" fill="var(--ink)" paint-order="stroke" stroke="var(--panel)" stroke-width="4">Soát ${k}% ảnh, bắt ${Math.round(at * 100)}% lỗi</text>`;
+  box.innerHTML = s + "</svg>";
+}
+function drawCurves() {
+  if (!$("v-tong-quan").hidden) drawCurve($("tq-curve"), "A", bk);
+  if (!$("v-red-team").hidden) drawCurve($("rt-curve"), rt.sc, rt.k);
+}
+const ro = new ResizeObserver(drawCurves); ro.observe($("tq-curve")); ro.observe($("rt-curve"));
+
+// Muc soat theo budget (Tong quan)
+let bk = 20;
+const SCN = { A: "A: lỗi ngẫu nhiên", B: "B: nhắm người đi bộ", C: "C: né QC", D: "D: lệch box" };
+function renderBudget() {
+  const ri = [5, 10, 20, 50].indexOf(bk) * 2;
+  $("tq-budget-cap").textContent = `Soát ${bk}% ảnh, tức ${num(bk * 10)} trên 1.000 ảnh. Model fine-tuned, xếp hạng bằng rank.py; trung bình 3 lần cài lỗi (seed 100–102).`;
+  $("tq-budget").innerHTML = Object.keys(SCN).map(sc => { const r = MET[sc][3]; return `<tr><td>${SCN[sc]}</td><td class="num">${pct(r[ri])}</td><td class="num muted">${pct(bk, 0)}</td><td class="num">${pct(r[ri + 1])}</td></tr>`; }).join("");
+  drawCurves();
+}
+$("bk").addEventListener("change", e => { bk = +e.target.value; renderBudget(); });
+
+// ===== Review =====
+function renderQueue() {
+  $("queue").innerHTML = DS.images.map((im, k) => `<li><button data-k="${k}" aria-current="${k === cur}"><span class="q-rank">${im.rank}</span><span class="q-id">${esc(im.id.slice(0, 17))}</span>${store.done[im.id] ? `<span class="q-state">Đã soát</span>` : "<span></span>"}<span class="q-chips chips">${chipsFor(im)}</span></button></li>`).join("");
+}
+$("queue").addEventListener("click", e => { const b = e.target.closest("button[data-k]"); if (b) go(+b.dataset.k); });
+function renderImage() {
+  const im = DS.images[cur], v = visible(im), svg = $("img-svg"), fsel = v[sel]?.f;
+  $("img-title").textContent = `Hạng ${im.rank}`;
+  $("img-meta").textContent = [im.id, VI[im.time], VI[im.weather]].filter(Boolean).join(", ");
+  let vw = im.w;
+  if (ui.zoom && fsel) {
+    const [a, b, c, d] = fsel.b; vw = Math.min(im.w, Math.max(360, (c - a) * 5)); const vh = vw * im.h / im.w;
+    svg.setAttribute("viewBox", `${Math.min(Math.max((a + c) / 2 - vw / 2, 0), im.w - vw)} ${Math.min(Math.max((b + d) / 2 - vh / 2, 0), im.h - vh)} ${vw} ${vh}`);
+  } else svg.setAttribute("viewBox", `0 0 ${im.w} ${im.h}`);
+  svg.innerHTML = "";
+  const k = vw / 1280, url = imgURLs[im.id];
+  if (url) svg.append(svgEl("image", { href: url, x: 0, y: 0, width: im.w, height: im.h }));
+  else { const night = im.time === "night"; svg.append(svgEl("rect", { width: im.w, height: im.h, fill: night ? "#1F2A3C" : "#C9D2DC" })); svg.append(svgEl("rect", { y: im.h * .55, width: im.w, height: im.h * .45, fill: night ? "#18212F" : "#AEB8C4" })); }
+  if (ui.labels) im.boxes.forEach(({ b }) => svg.append(svgEl("rect", { x: b[0], y: b[1], width: b[2] - b[0], height: b[3] - b[1], fill: "none", stroke: url || im.time === "night" ? "#fff" : "#5E6C82", "stroke-opacity": .85, "stroke-width": 1.6 * k })));
+  v.forEach(({ f, i }, n) => {
+    const d = store.dec[fkey(im, i)], on = n === sel;
+    const r = svgEl("rect", { x: f.b[0], y: f.b[1], width: f.b[2] - f.b[0], height: f.b[3] - f.b[1], fill: on ? "rgba(255,255,255,.18)" : "none", stroke: TYPES[f.type].c, "stroke-width": (on ? 5 : 2.6) * k, "stroke-dasharray": f.sev === "canh_bao" ? `${10 * k} ${6 * k}` : "", opacity: d?.d === "khong_loi" ? .35 : 1, style: "cursor:pointer" });
+    r.addEventListener("click", () => { sel = n; renderFinds(); renderImage(); });
+    svg.append(r);
+  });
+}
+function fixUI(im, f, i, d) {
+  const opts = FIXES[f.type].map(([v, t]) => `<option value="${v}" ${d.fix === v ? "selected" : ""}>${t}</option>`).join("");
+  const needCls = d.fix === "them_box" || d.fix === "doi_class";
+  const cls = d.cls || f.pred || f.label || "car";
+  return `<div class="fix"><div class="two"><select data-act="fix" aria-label="Cách sửa">${opts}</select>${needCls ? `<select data-act="cls" aria-label="Class">${CLASSES.map(c => `<option ${c === cls ? "selected" : ""}>${c}</option>`).join("")}</select>` : "<span></span>"}</div><input data-act="note" placeholder="Ghi chú cho người gán (không bắt buộc)" value="${esc(d.note || "")}" aria-label="Ghi chú"></div>`;
+}
+function renderFinds() {
+  const im = DS.images[cur], v = visible(im), ul = $("finds"), hidden = im.finds.length - v.length;
+  $("finds-h").textContent = `${num(v.length)} phát hiện` + (hidden ? `, ẩn ${num(hidden)} phát hiện xác suất thấp` : "");
+  if (!v.length) { ul.innerHTML = `<li class="empty">Không còn phát hiện nào ở mức lọc này. Hạ ngưỡng xác suất để xem thêm, hoặc sang ảnh sau.</li>`; return; }
+  sel = Math.min(sel, v.length - 1);
+  ul.innerHTML = v.map(({ f, i }, n) => {
+    const d = store.dec[fkey(im, i)] || {}, t = TYPES[f.type];
+    return `<li role="option" aria-selected="${n === sel}" style="--c:${t.c}" data-n="${n}">
+      <div class="f-t">${t.name}<small>${f.sev === "canh_bao" ? "cảnh báo" : "lỗi"}${f.score != null ? ", xác suất lỗi " + pct(f.score * 100, 0) : ""}</small></div>
+      <p class="f-d">${esc(describe(f))}</p>
+      <div class="f-acts"><button class="yes" data-d="loi" aria-pressed="${d.d === "loi"}">Lỗi thật</button><button class="no" data-d="khong_loi" aria-pressed="${d.d === "khong_loi"}">Không phải lỗi</button></div>
+      ${d.d === "loi" ? fixUI(im, f, i, d) : ""}</li>`;
+  }).join("");
+  inView(ul, ul.children[sel]);
+}
+$("finds").addEventListener("click", e => {
+  const li = e.target.closest("li[data-n]"); if (!li || e.target.closest(".fix")) return;
+  sel = +li.dataset.n; const b = e.target.closest("button[data-d]");
+  if (b) decide(b.dataset.d); else { renderFinds(); renderImage(); }
+});
+$("finds").addEventListener("change", e => {
+  const li = e.target.closest("li[data-n]"), act = e.target.dataset.act; if (!li || !act) return;
+  const im = DS.images[cur], { i } = visible(im)[+li.dataset.n], d = store.dec[fkey(im, i)]; if (!d) return;
+  d[act] = e.target.value; saveStore(); if (act === "fix") renderFinds();
+});
+function decide(val) {
+  const im = DS.images[cur], v = visible(im); if (!v[sel]) return;
+  const { f, i } = v[sel], k = fkey(im, i);
+  if (store.dec[k]?.d === val) delete store.dec[k];
+  else store.dec[k] = { d: val, t: now(), ts: Date.now(), ...(val === "loi" ? { fix: FIXES[f.type][0][0], cls: f.pred || f.label } : {}) };
+  store.open[im.id] = 1; saveStore();
+  if (store.dec[k] && val === "khong_loi" && sel < v.length - 1) sel++;
+  renderFinds(); renderImage(); renderQueue(); renderHome();
+}
+function go(k) { cur = Math.max(0, Math.min(DS.images.length - 1, k)); sel = 0; store.open[DS.images[cur].id] = 1; saveStore(); renderReview(); }
+function renderReview() { renderQueue(); renderImage(); renderFinds(); inView($("queue"), $("queue").querySelector(`[data-k="${cur}"]`)?.parentElement); }
+$("done-img").addEventListener("click", () => { store.done[DS.images[cur].id] = 1; saveStore(); go(cur + 1); renderHome(); });
+document.addEventListener("keydown", e => {
+  if ($("v-review").hidden || e.target.closest?.("input, textarea, select") || e.ctrlKey || e.metaKey || e.altKey) return;
+  const v = visible(DS.images[cur]);
+  if (e.key === "ArrowDown") sel = Math.min(v.length - 1, sel + 1);
+  else if (e.key === "ArrowUp") sel = Math.max(0, sel - 1);
+  else if (e.key === "ArrowRight") { go(cur + 1); e.preventDefault(); return; }
+  else if (e.key === "ArrowLeft") { go(cur - 1); e.preventDefault(); return; }
+  else if (e.key === "l" || e.key === "L") { decide("loi"); return; }
+  else if (e.key === "k" || e.key === "K") { decide("khong_loi"); return; }
+  else return;
+  e.preventDefault(); renderFinds(); renderImage();
+});
+$("t-zoom").addEventListener("change", e => { ui.zoom = e.target.checked; renderImage(); });
+$("t-labels").addEventListener("change", e => { ui.labels = e.target.checked; renderImage(); });
+$("t-warn").addEventListener("change", e => { ui.warn = e.target.checked; sel = 0; renderReview(); });
+$("t-min").addEventListener("input", e => { ui.min = +e.target.value; $("t-min-v").textContent = pct(ui.min * 100, 0); sel = 0; renderReview(); });
+$("t-min-v").textContent = pct(ui.min * 100, 0);
+
+// ===== Phân tích =====
+const total = o => Object.values(o).reduce((s, x) => s + x, 0);
+function renderAnalysis() {
+  const A = window.ANALYSIS;
+  $("pt-sub").textContent = `${num(A.n_images)} ảnh, ${num(A.n_boxes)} box người gán, ${num(A.n_findings)} phát hiện của QC; ${num(A.n_strong)} phát hiện có xác suất lỗi từ 5%.`;
+  const pm = Math.max(...A.pairs.map(p => p[2]));
+  $("pt-pairs").innerHTML = hbar(A.pairs.map(([a, b, n]) => [`${a} thành ${b}`, [[n, "var(--wrong)"]], num(n)]), pm);
+  const types = Object.keys(TYPES), cls = Object.entries(A.cls_type).slice(0, 6), cm = Math.max(...cls.map(([, v]) => total(v)));
+  $("pt-cls").innerHTML = hbar(cls.map(([c, v]) => [c, types.map(t => [v[t] || 0, TYPES[t].c]), num(total(v))]), cm);
+  $("pt-cls-key").innerHTML = types.map(t => `<span><i class="sw" style="background:${TYPES[t].c}"></i>${TYPES[t].name}</span>`).join("");
+  const sm = Math.max(...A.size_type.map(([, v]) => total(v)));
+  $("pt-size").innerHTML = hbar(A.size_type.map(([n, v]) => [n, types.map(t => [v[t] || 0, TYPES[t].c]), num(total(v))]), sm);
+  const tot = A.tod.reduce((s, r) => s + r[1], 0), top = A.tod.reduce((s, r) => s + r[3], 0);
+  $("pt-tod").innerHTML = `<thead><tr><th>Thời điểm</th><th class="num">Trong cả bộ</th><th class="num">Trong 200 ảnh đầu</th><th class="num">Phát hiện mỗi ảnh</th></tr></thead><tbody>` +
+    A.tod.map(([n, img, f, t]) => `<tr><td>${n}</td><td class="num">${pct(100 * img / tot, 0)}</td><td class="num">${pct(100 * t / top, 0)}</td><td class="num">${(f / img).toLocaleString("vi-VN", { maximumFractionDigits: 2 })}</td></tr>`).join("") + "</tbody>";
+  const hm = Math.max(...A.hist.map(h => h[1]));
+  $("pt-hist").innerHTML = hbar(A.hist.map(([n, c], k) => [`Điểm ${n}`, [[c, k >= 4 ? "var(--err)" : k >= 2 ? "var(--warn)" : "var(--sign)"]], num(c) + " ảnh"]), hm);
+}
+
+// ===== Model =====
+function renderModel() {
+  const COND = [["Tất cả, mAP50", 43.18, 49.69], ["Ban ngày, mAP50", 48.85, 53.02], ["Ban đêm, mAP50", 27.11, 44.19], ["Vật nhỏ, AP", 8.15, 13.82], ["Vật vừa, AP", 24.35, 31.64], ["Vật lớn, AP", 47.46, 47.07], ["Ban đêm, vật nhỏ, AP", 2.50, 15.32]];
+  const CLS = [["car", 34.42, 47.73], ["truck", 19.49, 34.40], ["bus", 32.57, 33.46], ["person", 25.78, 31.59], ["bike", 16.96, 17.66], ["motor", 18.08, 12.87]];
+  const pair = rows => `<div class="pair">${rows.map(([n, a, b]) => `<span>${n}</span><span class="bars"><i style="width:${a / .6}%;background:var(--pre)"></i><i style="width:${b / .6}%;background:var(--sign)"></i></span><span class="v">${pct(a)} → ${pct(b)}<br><small style="color:${b >= a ? "var(--sign)" : "var(--err)"}">${b >= a ? "+" : ""}${(b - a).toLocaleString("vi-VN", { maximumFractionDigits: 1 })} điểm</small></span>`).join("")}</div>`;
+  $("md-cond").innerHTML = pair(COND); $("md-cls").innerHTML = pair(CLS);
+  $("md-size").innerHTML = window.ANALYSIS.detect_by_size.map(([n, all, seen]) => `<span>${n}</span><span class="track"><i style="width:${100 * seen / all}%;background:var(--sign)"></i><i style="width:${100 - 100 * seen / all}%;background:var(--unseen)"></i></span><span class="v">${pct(100 * seen / all, 0)} của ${num(all)} box</span>`).join("");
+}
+
+// ===== Red team =====
+const NOTE = { A: "Lỗi ngẫu nhiên: xoá box, thêm box giả, đổi class khắp bộ ảnh. Đo năng lực cơ bản.", B: "Nhắm vào chỗ model yếu: người nhỏ, cảnh ban đêm, và đổi bike thành motor.", C: "Né QC: chỉ xoá những box mà model pretrained nhìn thấy mờ nhạt.", D: "Làm lệch box: dời hoặc co giãn box vừa đủ để sai mà vẫn chồng lên vật." };
+// Recall, Precision o top 5/10/20/50% (trung binh seed 100-102): [r5,p5,r10,p10,r20,p20,r50,p50]
+const MET = {"A":[[16.76,6.88,30.71,5.98,44.23,4.19,59.99,2.17],[26.63,8.06,38.95,5.91,53.29,4.09,67.12,2.17],[25.43,9.11,40.59,7.03,62.68,5.37,78.3,2.64],[33.73,8.15,51.69,6.67,67.86,4.66,82.37,2.45]],"B":[[5.51,2.07,11.46,2.23,23.45,2.2,45.93,1.68],[12.22,3.28,18.33,2.73,27.0,2.11,46.46,1.56],[5.2,1.99,12.52,2.18,30.84,2.6,56.41,1.92],[10.94,2.64,18.7,2.44,31.3,2.16,54.07,1.64]],"C":[[4.03,1.28,6.98,1.11,12.05,0.9,29.27,0.86],[5.39,1.24,11.08,1.32,20.01,1.23,40.33,1.07],[10.18,3.05,17.95,2.59,36.48,2.55,63.82,1.74],[15.18,3.02,25.04,2.72,39.81,2.24,63.87,1.57]],"D":[[3.67,0.8,7.21,0.8,14.23,0.74,29.96,0.61],[7.28,1.12,12.58,1.03,23.87,1.03,37.28,0.68],[4.47,0.92,8.81,0.85,17.89,0.86,39.03,0.74],[8.26,1.17,15.15,1.16,28.98,1.13,47.69,0.8]]};
+const BYTYPE = { A: { EXTRA: 71.28, MISSING: 65.41, WRONG_CLASS: 70.74 }, B: { MISSING: 32.46, WRONG_CLASS: 24.19 }, C: { MISSING: 39.81 }, D: { LOW_IOU: 28.98 } };
+const CFG = ["Model pretrained, so nhãn (qc.py)", "Model pretrained, xếp hạng lại (rank.py)", "Model fine-tuned, so nhãn (qc.py)", "Model fine-tuned, xếp hạng lại (rank.py)"];
+const rt = { sc: "A", k: 20 };
+function renderRT() {
+  const d = window.DEMO[rt.sc], cut = Math.round(d.n_images * rt.k / 100); let caught = 0;
+  d.strip.forEach(([r, , m]) => { if (r <= cut) caught += m; });
+  $("rt-head").textContent = `Soát ${num(cut)} trên ${num(d.n_images)} ảnh, bắt được ${num(caught)} trên ${num(d.n_errors)} lỗi bị cài (${pct(100 * caught / d.n_errors)}); soát ngẫu nhiên chỉ được khoảng ${rt.k}%.`;
+  $("rt-note").textContent = NOTE[rt.sc];
+  $("axis-mid").textContent = `Hết phần soát: ảnh thứ ${num(cut)}`;
+  const u = 92 / 4; let h = `<rect width="${cut}" height="110" fill="var(--sign-soft)"/><line x1="${cut}" x2="${cut}" y1="0" y2="110" stroke="var(--sign)" stroke-width="2" vector-effect="non-scaling-stroke"/>`;
+  d.strip.forEach(([r, ne, nm]) => { const tot = Math.min(ne, 4) * u, red = r <= cut ? Math.min(nm, 4) * u : 0;
+    if (red) h += `<rect x="${r - 1}" width="1.6" y="${108 - red}" height="${red}" fill="var(--err)"/>`;
+    if (tot > red) h += `<rect x="${r - 1}" width="1.6" y="${108 - tot}" height="${tot - red}" fill="var(--warn)"/>`; });
+  $("road").innerHTML = h + `<line x1="0" x2="1000" y1="109" y2="109" stroke="var(--ink)" stroke-width="2" vector-effect="non-scaling-stroke"/>`;
+  const m = MET[rt.sc], ri = [5, 10, 20, 50].indexOf(rt.k) * 2, best = m.reduce((b, r, i) => r[ri] > m[b][ri] ? i : b, 0);
+  $("th-r").textContent = `Bắt được (soát ${rt.k}%)`; $("th-p").textContent = "Báo đúng";
+  $("rt-met").innerHTML = m.map((r, i) => `<tr class="${i === best ? "best" : ""}"><td>${CFG[i]}</td><td class="num">${pct(r[ri])}</td><td class="num">${pct(r[ri + 1])}</td></tr>`).join("") + `<tr><td class="muted">Soát ngẫu nhiên</td><td class="num">${pct(rt.k)}</td><td class="num">—</td></tr>`;
+  const bt = BYTYPE[rt.sc];
+  $("rt-type").innerHTML = Object.keys(bt).map(t => `<span>${TYPES[t].name}</span><span class="track"><i style="width:${bt[t]}%;background:${TYPES[t].c}"></i></span><span class="v">${pct(bt[t])}</span>`).join("");
+  drawCurves();
+}
+$("sc").addEventListener("change", e => { rt.sc = e.target.value; renderRT(); });
+$("kk").addEventListener("change", e => { rt.k = +e.target.value; renderRT(); });
+
+// ===== Dữ liệu và xuất file =====
+const readText = f => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => no(r.error); r.readAsText(f); });
+$("form-data").addEventListener("submit", async e => {
+  e.preventDefault(); const err = $("data-err"); err.textContent = "";
+  try {
+    const labels = JSON.parse(await readText($("f-labels").files[0])), finds = JSON.parse(await readText($("f-qc").files[0]));
+    if (!Array.isArray(labels) || !labels[0]?.image_id || !Array.isArray(labels[0]?.boxes)) throw new Error("File nhãn chưa đúng định dạng mục 4.1: cần danh sách ảnh có image_id và boxes.");
+    if (!Array.isArray(finds) || (finds.length && (!finds[0].image_id || !finds[0].type))) throw new Error("qc_findings.json chưa đúng định dạng mục 4.4: cần danh sách phát hiện có image_id và type.");
+    const byImg = {}; finds.forEach(f => (byImg[f.image_id] ||= []).push(f));
+    let order; const qf = $("f-queue").files[0];
+    if (qf) { const rows = (await readText(qf)).trim().split(/\r?\n/), head = rows.shift().split(","), ri = head.indexOf("rank"), ii = head.indexOf("image_id");
+      if (ri < 0 || ii < 0) throw new Error("queue.csv cần cột rank và image_id."); order = rows.map(r => r.split(",")).sort((a, b) => a[ri] - b[ri]).map(r => r[ii]); }
+    else { const sum = id => (byImg[id] || []).reduce((s, f) => s + (f.score ?? 1), 0); order = labels.map(l => l.image_id).sort((a, b) => sum(b) - sum(a)); }
+    const L = Object.fromEntries(labels.map(l => [l.image_id, l]));
+    const images = order.filter(id => L[id]).map((id, k) => { const l = L[id];
+      return { id, rank: k + 1, w: l.width || 1280, h: l.height || 720, time: l.attrs?.timeofday || "", weather: l.attrs?.weather || "",
+        boxes: l.boxes.map((b, j) => ({ id: b.id ?? j, cls: b.cls, b: b.bbox })),
+        finds: (byImg[id] || []).map(f => ({ type: f.type in TYPES ? f.type : "EXTRA", sev: f.severity || "loi", b: f.bbox, label: f.label_cls, pred: f.pred_cls, iou: f.iou, conf: f.conf, score: f.score })).sort((a, b) => (b.score ?? 0) - (a.score ?? 0)) }; });
+    if (!images.length) throw new Error("Không ghép được ảnh nào giữa file nhãn và hàng đợi.");
+    const name = $("f-qc").files[0].name;
+    setData({ key: "user:" + name + ":" + finds.length, source: `Dữ liệu của nhóm: ${num(images.length)} ảnh từ ${name}`, images, labels: L });
+    err.innerHTML = `<span class="ok">Đã mở ${num(images.length)} ảnh.</span>`;
+  } catch (x) { err.textContent = x.message || "Không đọc được file. Kiểm tra lại định dạng JSON và CSV."; }
+});
+$("use-sample").addEventListener("click", () => setData(fromSample(window.SAMPLE)));
+$("img-dir").addEventListener("change", e => {
+  let n = 0; for (const f of e.target.files) if (/\.(jpe?g|png|webp)$/i.test(f.name)) { if (imgURLs[f.name]) URL.revokeObjectURL(imgURLs[f.name]); imgURLs[f.name] = URL.createObjectURL(f); n++; }
+  $("img-ok").textContent = `Đã nạp ${num(n)} ảnh, khớp ${num(DS.images.filter(im => imgURLs[im.id]).length)} ảnh trong hàng đợi.`;
+});
+
+const iou = (a, b) => { const ix = Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0])), iy = Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1])), i = ix * iy, u = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - i; return u ? i / u : 0; };
+function decisions() {
+  const out = [];
+  DS.images.forEach(im => im.finds.forEach((f, i) => { const d = store.dec[fkey(im, i)]; if (d) out.push({ im, f, d }); }));
+  return out;
+}
+function buildExports() {
+  const ds = decisions();
+  const review = { source: DS.source, exported_at: now(), images_done: Object.keys(store.done),
+    decisions: ds.map(({ im, f, d }) => ({ image_id: im.id, type: f.type, severity: f.sev, bbox: f.b, label_cls: f.label ?? null, pred_cls: f.pred ?? null, decision: d.d, fix: d.fix ?? null, cls: d.d === "loi" ? d.cls ?? null : null, note: d.note ?? "", at: d.t })) };
+  // Nhãn đã sửa: áp các cách sửa "thêm box", "đổi class", "xoá box" vào nhãn người gán.
+  const fixed = DS.images.map(im => {
+    const boxes = im.boxes.map(b => ({ id: b.id, cls: b.cls, bbox: b.b }));
+    let next = Math.max(-1, ...boxes.map(b => +b.id || 0)) + 1;
+    ds.filter(x => x.im === im && x.d.d === "loi").forEach(({ f, d }) => {
+      let j = -1, best = 0; boxes.forEach((b, k) => { const v = iou(b.bbox, f.b); if (v > best) { best = v; j = k; } });
+      if (d.fix === "them_box") boxes.push({ id: next++, cls: d.cls || f.pred, bbox: f.b });
+      else if (d.fix === "doi_class" && j >= 0) boxes[j].cls = d.cls || f.pred;
+      else if (d.fix === "xoa_box" && j >= 0) boxes.splice(j, 1);
+    });
+    const src = DS.labels?.[im.id];
+    return { image_id: im.id, width: im.w, height: im.h, ...(src?.attrs ? { attrs: src.attrs } : im.time ? { attrs: { timeofday: im.time, weather: im.weather } } : {}), boxes };
+  });
+  const FIXNAME = Object.fromEntries(Object.values(FIXES).flat());
+  const q = s => `"${String(s ?? "").replace(/"/g, '""')}"`;
+  const csv = ["image_id,hang,loai_loi,bbox,class_nguoi_gan,class_model,cach_sua,class_moi,ghi_chu"].concat(ds.filter(x => x.d.d === "loi").map(({ im, f, d }) =>
+    [im.id, im.rank, TYPES[f.type].name, f.b.map(v => Math.round(v)).join(" "), f.label ?? "", f.pred ?? "", FIXNAME[d.fix] ?? "", d.fix === "them_box" || d.fix === "doi_class" ? d.cls ?? "" : "", d.note ?? ""].map(q).join(","))).join("\n");
+  return { ds, review, fixed, csv };
+}
+function renderData() {
+  $("dl-src").textContent = DS.source + ".";
+  const { ds } = buildExports(), yes = ds.filter(x => x.d.d === "loi").length, changed = ds.filter(x => x.d.d === "loi" && ["them_box", "doi_class", "xoa_box"].includes(x.d.fix)).length;
+  $("exp-sum").textContent = `${num(ds.length)} phát hiện đã quyết định: ${num(yes)} lỗi thật (${num(changed)} sửa thẳng vào nhãn), ${num(ds.length - yes)} không phải lỗi. ${num(Object.keys(store.done).length)} ảnh đã soát xong.`;
+  const OUTS = [["review", "Kết quả review", "review_decisions.json", "Mọi quyết định, cách sửa và ghi chú."], ["fixed", "Nhãn đã sửa", "gt_reviewed.json", "Cùng định dạng gt_clean.json, đã áp các cách sửa."], ["csv", "Danh sách lỗi cho người gán", "loi_can_sua.csv", "Mỗi dòng một lỗi thật, mở được bằng Excel."]];
+  $("outs").innerHTML = OUTS.map(([k, t, file, s]) => `<div><div class="row"><h3>${t}<br><small class="muted" style="font:400 13px/1.3 var(--body)">${file}. ${s}</small></h3>${framed ? "" : `<button class="btn small" data-dl="${k}" data-f="${file}">Tải về</button>`}<button class="btn small" data-cp="${k}">Chép</button></div><textarea class="copy" id="ta-${k}" readonly aria-label="${t}"></textarea></div>`).join("");
+  $("exp-note").textContent = framed ? "Trang đang chạy trong khung xem của claude.ai nên không tải file được; bấm Chép rồi dán vào file. Khi mở trang trực tiếp thì có nút Tải về." : "";
+}
+function payload(k) { const e = buildExports(); return k === "csv" ? "﻿" + e.csv : JSON.stringify(k === "review" ? e.review : e.fixed, null, 1); }
+$("outs").addEventListener("click", async e => {
+  const dl = e.target.closest("[data-dl]"), cp = e.target.closest("[data-cp]");
+  if (dl) { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([payload(dl.dataset.dl)], { type: dl.dataset.dl === "csv" ? "text/csv" : "application/json" })); a.download = dl.dataset.f; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); }
+  if (cp) { const k = cp.dataset.cp, ta = $("ta-" + k); ta.value = payload(k);
+    try { await navigator.clipboard.writeText(ta.value); cp.textContent = "Đã chép"; } catch { ta.style.display = "block"; ta.select(); cp.textContent = "Bấm Ctrl+C"; } }
+});
+$("reset").addEventListener("click", e => {
+  const b = e.currentTarget;
+  if (b.dataset.armed) { store = { dec: {}, done: {}, open: {} }; saveStore(); delete b.dataset.armed; b.textContent = "Xoá tiến độ review"; refresh(); }
+  else { b.dataset.armed = 1; b.textContent = "Bấm lần nữa để xoá hẳn"; setTimeout(() => { delete b.dataset.armed; b.textContent = "Xoá tiến độ review"; }, 4000); }
+});
+
+// ===== Khởi động =====
+renderAnalysis(); renderModel(); renderBudget();
+setData(fromSample(window.SAMPLE));
+}
+</script>
+</body>
+</html>

@@ -204,7 +204,7 @@
     <a href="#review" data-v="review">Hàng đợi review <span class="badge" id="nav-left"></span></a>
     <a href="#phan-tich" data-v="phan-tich">Phân tích nhãn</a>
     <a href="#model" data-v="model">Model</a>
-    <a href="#red-team" data-v="red-team">Thử thách red team</a>
+    <a href="#red-team" data-v="red-team">Đo khả năng bắt lỗi</a>
     <a href="#du-lieu" data-v="du-lieu">Dữ liệu và xuất file</a>
     <div class="side-bottom">
       <button class="theme" id="theme" type="button" aria-pressed="false"></button>
@@ -310,7 +310,7 @@
 
     <!-- RED TEAM -->
     <section class="view" id="v-red-team" aria-labelledby="h-rt" hidden>
-      <div class="view-h"><div><h1 id="h-rt">Thử thách red team: cài lỗi có chủ đích</h1><p>Nhóm tự cài lỗi vào 20% số ảnh theo 4 kịch bản rồi đo công cụ bắt lại được bao nhiêu.</p></div>
+      <div class="view-h"><div><h1 id="h-rt">Công cụ bắt được bao nhiêu lỗi?</h1><p>Lỗi thật trong bộ nhãn thì không ai biết trước, nên nhóm cố ý cài lỗi đã biết vào 20% số ảnh theo 4 kiểu, rồi đo công cụ bắt lại được bao nhiêu khi người review chỉ soát 5%, 10%, 20% hoặc 50% số ảnh.</p></div>
         <div class="controls">
           <fieldset><legend>Kịch bản</legend><div class="seg" id="sc"><input type="radio" name="sc" id="sc-A" value="A" checked><label for="sc-A">A</label><input type="radio" name="sc" id="sc-B" value="B"><label for="sc-B">B</label><input type="radio" name="sc" id="sc-C" value="C"><label for="sc-C">C</label><input type="radio" name="sc" id="sc-D" value="D"><label for="sc-D">D</label></div></fieldset>
           <fieldset><legend>Reviewer soát</legend><div class="seg" id="kk"><input type="radio" name="k" id="k-5" value="5"><label for="k-5">5%</label><input type="radio" name="k" id="k-10" value="10"><label for="k-10">10%</label><input type="radio" name="k" id="k-20" value="20" checked><label for="k-20">20%</label><input type="radio" name="k" id="k-50" value="50"><label for="k-50">50% ảnh</label></div></fieldset>
@@ -524,7 +524,7 @@ const ro = new ResizeObserver(drawCurves); ro.observe($("tq-curve")); ro.observe
 
 // Muc soat theo budget (Tong quan)
 let bk = 20;
-const SCN = { A: "A: lỗi ngẫu nhiên", B: "B: nhắm người đi bộ", C: "C: né QC", D: "D: lệch box" };
+const SCN = { A: "A: lỗi ngẫu nhiên", B: "B: xoá người nhỏ, ban đêm", C: "C: lỗi khó phát hiện", D: "D: lệch box" };
 function renderBudget() {
   const ri = [5, 10, 20, 50].indexOf(bk) * 2;
   $("tq-budget-cap").textContent = `Soát ${bk}% ảnh, tức ${num(bk * 10)} trên 1.000 ảnh. Model fine-tuned, xếp hạng bằng rank.py; trung bình 3 lần cài lỗi (seed 100–102).`;
@@ -667,7 +667,7 @@ function renderModel() {
 }
 
 // ===== Red team =====
-const NOTE = { A: "Lỗi ngẫu nhiên: xoá box, thêm box giả, đổi class khắp bộ ảnh. Đo năng lực cơ bản.", B: "Nhắm vào chỗ model yếu: người nhỏ, cảnh ban đêm, và đổi bike thành motor.", C: "Né QC: chỉ xoá những box mà model pretrained nhìn thấy mờ nhạt.", D: "Làm lệch box: dời hoặc co giãn box vừa đủ để sai mà vẫn chồng lên vật." };
+const NOTE = { A: "Lỗi ngẫu nhiên: xoá box, thêm box giả, đổi class khắp bộ ảnh. Đo năng lực cơ bản.", B: "Xoá người nhỏ, người trong cảnh ban đêm, và đổi bike thành motor. Đây là những chỗ model hay bỏ sót.", C: "Chỉ xoá những box mà model pretrained cũng nhìn thấy mờ nhạt, nên công cụ khó nhận ra.", D: "Làm lệch box: dời hoặc co giãn box vừa đủ để sai mà vẫn chồng lên vật." };
 // Recall, Precision o top 5/10/20/50% (trung binh seed 100-102): [r5,p5,r10,p10,r20,p20,r50,p50]
 const MET = {"A":[[16.76,6.88,30.71,5.98,44.23,4.19,59.99,2.17],[26.63,8.06,38.95,5.91,53.29,4.09,67.12,2.17],[25.43,9.11,40.59,7.03,62.68,5.37,78.3,2.64],[33.73,8.15,51.69,6.67,67.86,4.66,82.37,2.45]],"B":[[5.51,2.07,11.46,2.23,23.45,2.2,45.93,1.68],[12.22,3.28,18.33,2.73,27.0,2.11,46.46,1.56],[5.2,1.99,12.52,2.18,30.84,2.6,56.41,1.92],[10.94,2.64,18.7,2.44,31.3,2.16,54.07,1.64]],"C":[[4.03,1.28,6.98,1.11,12.05,0.9,29.27,0.86],[5.39,1.24,11.08,1.32,20.01,1.23,40.33,1.07],[10.18,3.05,17.95,2.59,36.48,2.55,63.82,1.74],[15.18,3.02,25.04,2.72,39.81,2.24,63.87,1.57]],"D":[[3.67,0.8,7.21,0.8,14.23,0.74,29.96,0.61],[7.28,1.12,12.58,1.03,23.87,1.03,37.28,0.68],[4.47,0.92,8.81,0.85,17.89,0.86,39.03,0.74],[8.26,1.17,15.15,1.16,28.98,1.13,47.69,0.8]]};
 const BYTYPE = { A: { EXTRA: 71.28, MISSING: 65.41, WRONG_CLASS: 70.74 }, B: { MISSING: 32.46, WRONG_CLASS: 24.19 }, C: { MISSING: 39.81 }, D: { LOW_IOU: 28.98 } };

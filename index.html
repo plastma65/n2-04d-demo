@@ -648,6 +648,11 @@ for (const event of ["pointerup", "pointercancel", "lostpointercapture"]) {
     imageSvg.classList.remove("is-panning");
   });
 }
+function focusSelectedBox(im, fsel) {
+  const [a, b, c, d] = fsel.b;
+  const w = Math.min(im.w, Math.max(im.w / maxZoom, 360, (c - a) * 5));
+  setImageView((a + c - w) / 2, (b + d - viewHeight(w, im)) / 2, w);
+}
 function renderImage(refocus = false) {
   const im = DS.images[cur], v = visible(im), fsel = v[sel]?.f;
   $("image-viewer").style.setProperty("--image-aspect", im.w / im.h);
@@ -677,10 +682,8 @@ function renderImage(refocus = false) {
   });
   if (!focusChanged) {
     setImageView(imageView.x, imageView.y, imageView.w);
-  } else if (ui.zoom && fsel) {
-    const [a, b, c, d] = fsel.b;
-    const w = Math.min(im.w, Math.max(im.w / maxZoom, 360, (c - a) * 5));
-    setImageView((a + c - w) / 2, (b + d - viewHeight(w, im)) / 2, w);
+  } else if ((ui.zoom || ui.onlySelected) && fsel) {
+    focusSelectedBox(im, fsel);
   } else resetImageView();
 }
 function fixUI(im, f, i, d) {
@@ -746,7 +749,7 @@ $("done-img").addEventListener("click", () => {
 function toggleSelectedBox() {
   ui.onlySelected = !ui.onlySelected;
   $("only-selected").setAttribute("aria-pressed", ui.onlySelected);
-  renderImage();
+  renderImage(ui.onlySelected);
 }
 async function toggleImageFullscreen() {
   const viewer = $("image-viewer");
@@ -787,7 +790,7 @@ document.addEventListener("keydown", e => {
   else if (e.key === "k" || e.key === "K") { decide("khong_loi"); return; }
   else if (e.key.toLowerCase() === "h") { e.preventDefault(); toggleSelectedBox(); return; }
   else if (e.key.toLowerCase() === "f") { e.preventDefault(); toggleImageFullscreen(); return; }
-  else if (e.key === "+") { e.preventDefault(); zoomImage(1 / zoomStep); return; }
+  else if (e.key === "+" || e.key === "=") { e.preventDefault(); zoomImage(1 / zoomStep); return; }
   else if (e.key === "-" || e.key === "−") { e.preventDefault(); zoomImage(zoomStep); return; }
   else if (e.key === "0") { e.preventDefault(); resetImageView(); return; }
   else return;

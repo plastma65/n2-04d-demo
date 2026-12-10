@@ -189,6 +189,13 @@
   .form label { display: block; font-weight: 600; margin: 12px 0 4px; }
   .form label span { font-weight: 400; color: var(--slate); }
   .form input[type=file] { width: 100%; font-size: 15px; }
+  .tq-acts { display: flex; flex-wrap: wrap; gap: 10px; }
+  a.btn { display: inline-flex; align-items: center; text-decoration: none; color: inherit; }
+  .run-bar { width: 100%; height: 10px; margin-top: 14px; accent-color: var(--sign); }
+  .run-bar[hidden] { display: none; }
+  .run-steps { margin: 8px 0 0; padding-left: 20px; } .run-steps li { margin: 6px 0; }
+  .run-dl { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .run-dl[hidden] { display: none; }
   .err { color: var(--err); font-weight: 600; min-height: 1.5em; margin-top: 10px; white-space: pre-line; }
   .ok { color: var(--sign); font-weight: 600; }
   .out { display: grid; gap: 14px; }
@@ -218,6 +225,7 @@
   <nav class="side" aria-label="Các mục">
     <p class="brand">QC nhãn<small>Ảnh camera hành trình BDD100K</small></p>
     <a href="#tong-quan" data-v="tong-quan">Tổng quan</a>
+    <a href="#chay-model" data-v="chay-model">Chạy model trên ảnh</a>
     <a href="#review" data-v="review">Hàng đợi review <span class="badge" id="nav-left"></span></a>
     <a href="#phan-tich" data-v="phan-tich">Phân tích nhãn</a>
     <a href="#model" data-v="model">Model</a>
@@ -232,7 +240,7 @@
   <main>
     <!-- TỔNG QUAN -->
     <section class="view" id="v-tong-quan" aria-labelledby="h-tq">
-      <div class="view-h"><div><h1 id="h-tq">Tổng quan phiên review</h1><p id="tq-sub"></p></div><button class="btn solid" id="tq-go">Soát tiếp</button></div>
+      <div class="view-h"><div><h1 id="h-tq">Tổng quan phiên review</h1><p id="tq-sub"></p></div><div class="tq-acts"><a class="btn" href="#chay-model">Chạy model trên ảnh của bạn</a><button class="btn solid" id="tq-go">Soát tiếp</button></div></div>
       <div class="grid">
         <div class="panel s8">
           <h2>Tiến độ soát</h2>
@@ -278,6 +286,42 @@
     </section>
 
     <!-- REVIEW -->
+    <section class="view" id="v-chay-model" aria-labelledby="h-cm" hidden>
+      <div class="view-h"><div><h1 id="h-cm">Chạy model trên ảnh của bạn</h1><p>Model YOLO chạy ngay trong trình duyệt này, ảnh và file nhãn không gửi đi đâu. Kết quả vào thẳng Hàng đợi review để soát như dữ liệu mẫu.</p></div></div>
+      <div class="grid">
+        <div class="panel s6 form">
+          <h2>Chọn ảnh và nhãn</h2>
+          <form id="form-run">
+            <label for="run-imgs">Ảnh camera <span>(JPG, PNG hoặc WebP; chọn một hoặc nhiều ảnh)</span></label>
+            <input type="file" id="run-imgs" accept="image/jpeg,image/png,image/webp" multiple required>
+            <label for="run-labels">Nhãn người gán <span>(không bắt buộc)</span></label>
+            <input type="file" id="run-labels" accept=".json,.txt" multiple>
+            <p class="sub" style="margin:6px 0 0">Nhận 3 dạng: JSON chung của nhóm (<code>gt_clean.json</code>), JSON gốc BDD100K (có <code>labels</code> và <code>box2d</code>), hoặc file YOLO <code>.txt</code> cùng tên ảnh với class theo thứ tự person, car, truck, bus, bike, motor. Tên ảnh trong file nhãn phải trùng tên file ảnh.</p>
+            <div class="err" id="run-err" role="alert"></div>
+            <button type="submit" class="btn solid" id="run-go">Chạy model</button>
+          </form>
+          <progress class="run-bar" id="run-bar" max="1" value="0" hidden></progress>
+          <p class="sub" id="run-msg" role="status" aria-live="polite"></p>
+          <div class="run-dl" id="run-dl" hidden>
+            <button type="button" class="btn small" data-run-dl="preds">Tải preds.json</button>
+            <button type="button" class="btn small" data-run-dl="qc">Tải qc_findings.json</button>
+            <button type="button" class="btn small" data-run-dl="queue">Tải queue.csv</button>
+          </div>
+        </div>
+        <div class="panel s6">
+          <h2>Công cụ làm gì với ảnh của bạn</h2>
+          <ol class="run-steps">
+            <li>Model nhận diện car, person, truck, bus, bike, motor trên từng ảnh (ngưỡng tin cậy 5%).</li>
+            <li><strong>Có file nhãn:</strong> so từng box người gán với box model, tìm 4 loại lỗi: thiếu nhãn, sai class, box lệch, box thừa. Ảnh nhiều lỗi đáng ngờ được xếp lên đầu hàng đợi.</li>
+            <li><strong>Không có file nhãn:</strong> mọi box model thấy hiện thành "thiếu nhãn". Bấm "Lỗi thật" với cách sửa "Thêm box theo model" để nhận box đó làm nhãn, rồi xuất <code>gt_reviewed.json</code>.</li>
+          </ol>
+          <h2 style="margin-top:22px">Model đang dùng</h2>
+          <p class="sub" id="run-model">YOLO26s pretrained (COCO), ảnh đưa vào cạnh dài 1.280 px. Lần chạy đầu tải model khoảng 39 MB. Mỗi ảnh mất vài giây, nhanh hơn nếu trình duyệt hỗ trợ WebGPU.</p>
+          <p class="sub">Số đo trong tab Đo khả năng bắt lỗi dùng model đã fine-tune trên BDD100K và bước xếp hạng <code>rank.py</code>, nên kết quả trên trang này có thể kém hơn một chút.</p>
+        </div>
+      </div>
+    </section>
+
     <section class="view" id="v-review" aria-labelledby="h-rv" hidden>
       <div class="view-h"><div><h1 id="h-rv">Hàng đợi review</h1><p>Soát từng ảnh, xác nhận phát hiện nào là lỗi thật và chọn cách sửa. Tiến độ tự lưu trong trình duyệt này.</p></div></div>
       <div class="desk">
@@ -472,7 +516,7 @@ const visible = im => im.finds.map((f, i) => ({ f, i })).filter(({ f }) => (ui.w
 function setData(ds) { DS = ds; loadStore(); cur = 0; sel = 0; $("side-src").textContent = DS.source; $("dl-src").textContent = DS.source; renderAnalysis(); refresh(); }
 
 // ===== Điều hướng =====
-const VIEWS = ["tong-quan", "review", "phan-tich", "model", "red-team", "du-lieu"];
+const VIEWS = ["tong-quan", "chay-model", "review", "phan-tich", "model", "red-team", "du-lieu"];
 function route() {
   const v = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : "tong-quan";
   VIEWS.forEach(x => $("v-" + x).hidden = x !== v);
@@ -959,6 +1003,165 @@ $("reset").addEventListener("click", e => {
   const b = e.currentTarget;
   if (b.dataset.armed) { store = { dec: {}, done: {}, open: {} }; saveStore(); delete b.dataset.armed; b.textContent = "Xoá tiến độ review"; refresh(); }
   else { b.dataset.armed = 1; b.textContent = "Bấm lần nữa để xoá hẳn"; setTimeout(() => { delete b.dataset.armed; b.textContent = "Xoá tiến độ review"; }, 4000); }
+});
+
+// ===== Chạy model trong trình duyệt =====
+// Cùng cách làm với src/infer.py (letterbox cạnh dài 1280, bội 32, nền 114; conf 0,05; NMS theo class IoU 0,7; tối đa 300 box)
+// và src/qc.py (ghép Hungarian theo IoU 0,5, box lệch khi IoU < 0,75, điểm và thứ tự hàng đợi như write_queue).
+const ORT_URL = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/";
+const MODEL_BASES = ["model/", "https://plastma65.github.io/n2-04d-demo/model/"];
+const YOLO_TXT = ["person", "car", "truck", "bus", "bike", "motor"];
+const BDD_CAT = { car: "car", person: "person", pedestrian: "person", truck: "truck", bus: "bus", bike: "bike", bicycle: "bike", motor: "motor", motorcycle: "motor" };
+let runner = null, lastRun = null;
+const loadScript = src => new Promise((ok, no) => { const t = document.createElement("script"); t.src = src; t.onload = ok; t.onerror = () => no(new Error("Không tải được thư viện chạy model. Kiểm tra kết nối mạng.")); document.head.appendChild(t); });
+async function getRunner(say) {
+  if (runner) return runner;
+  if (!window.ort) { say("Đang tải thư viện chạy model…"); await loadScript(ORT_URL + "ort.webgpu.min.js"); }
+  ort.env.logLevel = "error"; ort.env.wasm.wasmPaths = ORT_URL; ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 1) : 1;
+  let cfg, base;
+  for (const b of MODEL_BASES) { try { const r = await fetch(b + "model.json"); if (r.ok) { cfg = await r.json(); base = b; break; } } catch {} }
+  if (!cfg) throw new Error("Không tìm thấy model (model/model.json). Mở trang từ link GitHub Pages của nhóm.");
+  const res = await fetch(base + cfg.file); if (!res.ok) throw new Error("Không tải được file model " + cfg.file + ".");
+  const total = +res.headers.get("content-length") || 0, reader = res.body.getReader(), parts = []; let got = 0;
+  for (;;) { const { done, value } = await reader.read(); if (done) break; parts.push(value); got += value.length; say(`Đang tải model ${(got / 1048576).toFixed(0)}${total ? "/" + (total / 1048576).toFixed(0) : ""} MB (chỉ lần đầu)…`, total ? got / total : 0); }
+  const buf = new Uint8Array(got); let o = 0; for (const p of parts) { buf.set(p, o); o += p.length; }
+  say("Đang khởi động model…");
+  let session, ep = "wasm";
+  if (navigator.gpu) { try { session = await ort.InferenceSession.create(buf, { executionProviders: ["webgpu"], logSeverityLevel: 3 }); ep = "webgpu"; } catch {} }
+  if (!session) session = await ort.InferenceSession.create(buf, { executionProviders: ["wasm"], logSeverityLevel: 3 });
+  cfg.classes = Object.fromEntries(Object.entries(cfg.classes).map(([k, v]) => [+k, v]));
+  return runner = { session, cfg, ep };
+}
+async function prepImage(file, S) {
+  const bmp = await createImageBitmap(file);
+  const w = bmp.width, h = bmp.height, r = Math.min(S / w, S / h), nw = Math.round(w * r), nh = Math.round(h * r);
+  const W = Math.ceil(nw / 32) * 32, H = Math.ceil(nh / 32) * 32, left = Math.round((W - nw) / 2 - 0.1), top = Math.round((H - nh) / 2 - 0.1);
+  const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+  const cx = cv.getContext("2d", { willReadFrequently: true }); cx.fillStyle = "rgb(114,114,114)"; cx.fillRect(0, 0, W, H); cx.drawImage(bmp, left, top, nw, nh); bmp.close?.();
+  const d = cx.getImageData(0, 0, W, H).data, n = W * H, t = new Float32Array(3 * n);
+  for (let i = 0; i < n; i++) { t[i] = d[4 * i] / 255; t[n + i] = d[4 * i + 1] / 255; t[2 * n + i] = d[4 * i + 2] / 255; }
+  return { tensor: new ort.Tensor("float32", t, [1, 3, H, W]), w, h, r, left, top };
+}
+function decodeYolo(out, pp, cfg) {
+  const C = out.dims[1], N = out.dims[2], a = out.data, cand = [];
+  for (let i = 0; i < N; i++) {
+    let best = -1, k = -1; for (let c = 4; c < C; c++) { const v = a[c * N + i]; if (v > best) { best = v; k = c - 4; } }
+    if (best < cfg.conf || !(k in cfg.classes)) continue;
+    const x = a[i], y = a[N + i], bw = a[2 * N + i], bh = a[3 * N + i];
+    cand.push([x - bw / 2, y - bh / 2, x + bw / 2, y + bh / 2, best, k]);
+  }
+  cand.sort((p, q) => q[4] - p[4]); const keep = [];
+  for (const b of cand) { if (keep.every(k => k[5] !== b[5] || iou(k, b) <= cfg.iou)) keep.push(b); if (keep.length >= cfg.max_det) break; }
+  const clip = (v, m) => Math.max(0, Math.min(v, m)), r4 = v => Math.round(v * 1e4) / 1e4, boxes = [];
+  for (const [x1, y1, x2, y2, cf, k] of keep) {
+    const b = [clip((x1 - pp.left) / pp.r, pp.w), clip((y1 - pp.top) / pp.r, pp.h), clip((x2 - pp.left) / pp.r, pp.w), clip((y2 - pp.top) / pp.r, pp.h)];
+    if (b[2] > b[0] && b[3] > b[1]) boxes.push({ id: boxes.length, cls: cfg.classes[k], bbox: b.map(r4), conf: Math.round(cf * 1e6) / 1e6 });
+  }
+  return boxes;
+}
+// Ghép cặp tối ưu (Hungarian) cho ma trận chữ nhật, lấy tổng trọng số lớn nhất, giống linear_sum_assignment(maximize=True).
+function assignMax(Wt) {
+  const n = Wt.length, m = Wt[0].length, N = Math.max(n, m); let mx = 0; Wt.forEach(r => r.forEach(v => { if (v > mx) mx = v; }));
+  const cost = (i, j) => mx - (i < n && j < m ? Wt[i][j] : 0), INF = 1e18;
+  const u = new Float64Array(N + 1), v = new Float64Array(N + 1), p = new Int32Array(N + 1), way = new Int32Array(N + 1);
+  for (let i = 1; i <= N; i++) {
+    p[0] = i; let j0 = 0; const minv = new Float64Array(N + 1).fill(INF), used = new Uint8Array(N + 1);
+    do { used[j0] = 1; const i0 = p[j0]; let delta = INF, j1 = 0;
+      for (let j = 1; j <= N; j++) if (!used[j]) { const c = cost(i0 - 1, j - 1) - u[i0] - v[j]; if (c < minv[j]) { minv[j] = c; way[j] = j0; } if (minv[j] < delta) { delta = minv[j]; j1 = j; } }
+      for (let j = 0; j <= N; j++) if (used[j]) { u[p[j]] += delta; v[j] -= delta; } else minv[j] -= delta;
+      j0 = j1; } while (p[j0] !== 0);
+    do { const j1 = way[j0]; p[j0] = p[j1]; j0 = j1; } while (j0);
+  }
+  const out = []; for (let j = 1; j <= N; j++) if (p[j] && p[j] - 1 < n && j - 1 < m) out.push([p[j] - 1, j - 1]); return out;
+}
+function qcImage(id, labels, preds, size, thr = 0.5, low = 0.75) {
+  const finds = [], mL = new Set(), mP = new Set();
+  const mk = (type, l, pr, ov) => { const conf = pr ? pr.conf : null;
+    return { severity: type === "EXTRA" ? "canh_bao" : "loi", image_id: id, type, bbox: (l || pr).bbox, label_cls: l ? l.cls : null, pred_cls: pr ? pr.cls : null, iou: ov ?? null, conf,
+      score: type === "LOW_IOU" ? 1 - ov : conf != null ? conf : 0.25 }; };
+  if (labels.length && preds.length) {
+    const ov = labels.map(l => preds.map(pr => iou(l.bbox, pr.bbox)));
+    for (const [i, j] of assignMax(ov.map(r => r.map(x => x >= thr ? x : 0)))) {
+      const o = ov[i][j]; if (o < thr) continue; mL.add(i); mP.add(j);
+      if (labels[i].cls !== preds[j].cls) finds.push(mk("WRONG_CLASS", labels[i], preds[j], o));
+      else if (o < low) finds.push(mk("LOW_IOU", labels[i], preds[j], o));
+    }
+  }
+  preds.forEach((pr, j) => { if (!mP.has(j)) finds.push(mk("MISSING", null, pr)); });
+  labels.forEach((l, i) => { if (mL.has(i)) return; const f = mk("EXTRA", l), [x1, y1, x2, y2] = l.bbox;
+    const bad = x2 <= x1 || y2 <= y1 || x1 < 0 || y1 < 0 || x2 > size[0] || y2 > size[1] || labels.some((o, k) => k !== i && o.cls === l.cls && iou(l.bbox, o.bbox) >= 0.7);
+    f.severity = bad ? "loi" : "canh_bao"; finds.push(f); });
+  return finds;
+}
+const stem = n => n.replace(/\.[^.]+$/, "");
+async function readRunLabels(files) {
+  const json = {}, txt = {};
+  for (const f of files) {
+    if (/\.txt$/i.test(f.name)) { txt[stem(f.name)] = await readText(f); continue; }
+    let d = await readJSON(f, "File nhãn"); if (!Array.isArray(d)) d = [d];
+    for (const r of d) {
+      if (r && r.image_id && Array.isArray(r.boxes)) json[r.image_id] = { attrs: r.attrs, boxes: r.boxes.map((b, k) => ({ id: b.id ?? k, cls: b.cls, bbox: b.bbox })) };
+      else if (r && r.name) { const objs = r.frames ? r.frames[0]?.objects || [] : r.labels || [];
+        json[r.name] = { attrs: r.attributes, boxes: objs.filter(o => BDD_CAT[o.category] && o.box2d && o.box2d.x2 > o.box2d.x1 && o.box2d.y2 > o.box2d.y1)
+          .map((o, k) => ({ id: k, cls: BDD_CAT[o.category], bbox: [o.box2d.x1, o.box2d.y1, o.box2d.x2, o.box2d.y2] })) }; }
+      else throw new Error(`File nhãn (${f.name}) không đúng dạng: cần JSON chung của nhóm (image_id, boxes) hoặc JSON BDD100K (name, labels).`);
+    }
+  }
+  return { json, txt };
+}
+function yoloTxt(text, w, h) {
+  const boxes = [];
+  text.split(/\r?\n/).forEach(line => { const v = line.trim().split(/\s+/).map(Number); if (v.length < 5 || v.some(isNaN) || !YOLO_TXT[v[0]]) return;
+    const [k, cx, cy, bw, bh] = v; boxes.push({ id: boxes.length, cls: YOLO_TXT[k], bbox: [(cx - bw / 2) * w, (cy - bh / 2) * h, (cx + bw / 2) * w, (cy + bh / 2) * h] }); });
+  return boxes;
+}
+$("form-run").addEventListener("submit", async e => {
+  e.preventDefault(); const err = $("run-err"), msg = $("run-msg"), bar = $("run-bar"), go = $("run-go"); err.textContent = ""; $("run-dl").hidden = true;
+  const files = [...$("run-imgs").files].filter((f, k, a) => a.findIndex(g => g.name === f.name) === k);
+  if (!files.length) { err.textContent = "Chọn ít nhất một ảnh."; return; }
+  const say = (t, v) => { msg.textContent = t; if (v != null) bar.value = v; };
+  go.disabled = true; bar.hidden = false; bar.value = 0;
+  try {
+    const lab = await readRunLabels([...$("run-labels").files]), hasLab = $("run-labels").files.length > 0;
+    const R = await getRunner(say), t0 = performance.now(), recs = [], preds = [], finds = [], bad = [];
+    let noLab = 0;
+    for (let k = 0; k < files.length; k++) {
+      const f = files[k]; say(`Đang chạy ảnh ${k + 1}/${files.length}: ${f.name}`, k / files.length);
+      let pp; try { pp = await prepImage(f, R.cfg.imgsz); } catch { bad.push(f.name); continue; }
+      const out = await R.session.run({ [R.session.inputNames[0]]: pp.tensor }), boxes = decodeYolo(out[R.session.outputNames[0]], pp, R.cfg);
+      let L = lab.json[f.name]; if (!L && lab.txt[stem(f.name)] != null) L = { boxes: yoloTxt(lab.txt[stem(f.name)], pp.w, pp.h) };
+      if (!L) { L = { boxes: [] }; if (hasLab) noLab++; }
+      const rec = { image_id: f.name, width: pp.w, height: pp.h, ...(L.attrs ? { attrs: L.attrs } : {}), boxes: L.boxes };
+      recs.push(rec); preds.push({ image_id: f.name, width: pp.w, height: pp.h, boxes });
+      finds.push(...qcImage(f.name, L.boxes, boxes, [pp.w, pp.h]));
+      if (imgURLs[f.name]) URL.revokeObjectURL(imgURLs[f.name]); imgURLs[f.name] = URL.createObjectURL(f);
+    }
+    if (!recs.length) throw new Error("Không đọc được ảnh nào. Trình duyệt chỉ đọc được JPG, PNG, WebP (ảnh HEIC của iPhone cần đổi sang JPG).");
+    const byImg = {}; finds.forEach(x => (byImg[x.image_id] ||= []).push(x));
+    const rows = recs.map(r => { const fs = byImg[r.image_id] || [], c = t => fs.filter(x => x.type === t).length;
+      return { id: r.image_id, score: Math.max(0, ...fs.map(x => x.score + (x.severity === "loi" ? 1 : 0))), n: [c("MISSING"), c("WRONG_CLASS"), c("EXTRA"), c("LOW_IOU")] }; })
+      .sort((a, b) => b.score - a.score || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    const L = Object.fromEntries(recs.map(r => [r.image_id, r]));
+    const images = rows.map((q, k) => { const l = L[q.id];
+      return { id: q.id, rank: k + 1, w: l.width, h: l.height, time: l.attrs?.timeofday || "", weather: l.attrs?.weather || "",
+        boxes: l.boxes.map(b => ({ id: b.id, cls: b.cls, b: b.bbox })),
+        finds: (byImg[q.id] || []).map(f => ({ type: f.type, sev: f.severity, b: f.bbox, label: f.label_cls, pred: f.pred_cls, iou: f.iou, conf: f.conf, score: f.score })).sort((a, b) => b.score - a.score) }; });
+    lastRun = { preds, finds, queue: "rank,image_id,score,n_missing,n_wrong_class,n_extra,n_low_iou\n" + rows.map((q, k) => [k + 1, q.id, q.score.toFixed(6), ...q.n].join(",")).join("\n") + "\n" };
+    const secs = (performance.now() - t0) / 1000;
+    setData({ key: "run:" + R.cfg.file + ":" + recs.map(r => r.image_id).join("|").slice(0, 300) + ":" + hasLab, source: `Ảnh bạn tải lên: ${num(recs.length)} ảnh, ${R.cfg.name} chạy trong trình duyệt${hasLab ? "" : ", chưa có nhãn"}`,
+      images, labels: L, analysis: computeAnalysis(recs, finds, images.map(im => im.id)) });
+    const nb = preds.reduce((s, p) => s + p.boxes.length, 0);
+    say(`Xong ${num(recs.length)} ảnh trong ${secs.toLocaleString("vi-VN", { maximumFractionDigits: 1 })} giây (${R.ep === "webgpu" ? "WebGPU" : "WASM"}): model thấy ${num(nb)} vật, QC ra ${num(finds.length)} phát hiện.` +
+      (noLab ? ` ${num(noLab)} ảnh không có trong file nhãn nên coi như chưa gán.` : "") + (bad.length ? ` Bỏ qua ${num(bad.length)} ảnh không đọc được: ${bad.slice(0, 3).join(", ")}${bad.length > 3 ? "…" : ""}.` : ""), 1);
+    $("run-dl").hidden = false;
+    location.hash = "#review";
+  } catch (x) { err.textContent = x.message || String(x); say(""); bar.hidden = true; }
+  finally { go.disabled = false; }
+});
+$("run-dl").addEventListener("click", e => {
+  const b = e.target.closest("[data-run-dl]"); if (!b || !lastRun) return; const k = b.dataset.runDl;
+  const [name, body, type] = k === "preds" ? ["preds.json", JSON.stringify(lastRun.preds, null, 1), "application/json"] : k === "qc" ? ["qc_findings.json", JSON.stringify(lastRun.finds, null, 1), "application/json"] : ["queue.csv", lastRun.queue, "text/csv"];
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([body], { type })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 });
 
 // ===== Khởi động =====

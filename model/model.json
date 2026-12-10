@@ -1,0 +1,9 @@
+{
+ "file": "yolo26s.onnx",
+ "name": "YOLO26s pretrained (COCO)",
+ "imgsz": 1280,
+ "conf": 0.05,
+ "iou": 0.7,
+ "max_det": 300,
+ "classes": {"0": "person", "1": "bike", "2": "car", "3": "motor", "5": "bus", "7": "truck"}
+}

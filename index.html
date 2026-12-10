@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>QC nhãn camera hành trình</title>
+<link rel="icon" href="data:,">
 <script>
   // Đặt giao diện trước khi vẽ trang để không bị nháy màu.
   (() => { let t; try { t = localStorage.getItem("qc-theme"); } catch {} if (t !== "dark" && t !== "light") t = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"; document.documentElement.dataset.theme = t; })();
@@ -316,10 +317,10 @@
     <section class="view" id="v-phan-tich" aria-labelledby="h-pt" hidden>
       <div class="view-h"><div><h1 id="h-pt">Phân tích nhãn gốc BDD100K</h1><p id="pt-sub"></p></div></div>
       <div class="grid">
-        <div class="panel s6"><h2>Class hay bị nhầm nhất là car và truck</h2><p class="sub">Số cặp nhãn người gán khác class với model, tính trên mọi phát hiện sai class.</p><div class="hb" id="pt-pairs"></div></div>
+        <div class="panel s6"><h2 id="pt-pairs-h">Class hay bị nhầm nhất là car và truck</h2><p class="sub">Số cặp nhãn người gán khác class với model, tính trên mọi phát hiện sai class.</p><div class="hb" id="pt-pairs"></div></div>
         <div class="panel s6"><h2>Phát hiện theo class</h2><p class="sub">Chỉ tính phát hiện có xác suất lỗi từ 5%.</p><div class="hb" id="pt-cls"></div><div class="keyrow" id="pt-cls-key"></div></div>
         <div class="panel s6"><h2>Vật càng nhỏ càng dễ có vấn đề</h2><p class="sub">Phát hiện theo cạnh box (căn bậc hai diện tích), xác suất lỗi từ 5%.</p><div class="hb" id="pt-size"></div></div>
-        <div class="panel s6"><h2>Ảnh đêm bị đẩy lên đầu hàng đợi nhiều hơn</h2><p class="sub">So tỉ lệ ảnh đêm trong cả bộ và trong 200 ảnh đầu hàng đợi.</p><table id="pt-tod"></table></div>
+        <div class="panel s6"><h2>Ảnh đêm bị đẩy lên đầu hàng đợi nhiều hơn</h2><p class="sub" id="pt-tod-sub">So tỉ lệ ảnh đêm trong cả bộ và trong 200 ảnh đầu hàng đợi.</p><table id="pt-tod"></table></div>
         <div class="panel s12"><h2>Phần lớn ảnh có mức nghi ngờ thấp</h2><p class="sub">Số ảnh theo điểm nghi ngờ (tổng xác suất lỗi của các phát hiện trong ảnh). Chỉ một phần nhỏ ảnh cần soát kỹ.</p><div class="hb" id="pt-hist"></div></div>
       </div>
     </section>
@@ -468,7 +469,7 @@ function loadStore() { try { store = JSON.parse(localStorage.getItem(storeKey())
 function saveStore() { try { localStorage.setItem(storeKey(), JSON.stringify(store)); } catch {} }
 const fkey = (im, i) => im.id + "#" + i;
 const visible = im => im.finds.map((f, i) => ({ f, i })).filter(({ f }) => (ui.warn || f.sev !== "canh_bao") && (f.score == null || f.score >= ui.min));
-function setData(ds) { DS = ds; loadStore(); cur = 0; sel = 0; $("side-src").textContent = DS.source; $("dl-src").textContent = DS.source; refresh(); }
+function setData(ds) { DS = ds; loadStore(); cur = 0; sel = 0; $("side-src").textContent = DS.source; $("dl-src").textContent = DS.source; renderAnalysis(); refresh(); }
 
 // ===== Điều hướng =====
 const VIEWS = ["tong-quan", "review", "phan-tich", "model", "red-team", "du-lieu"];
@@ -804,19 +805,40 @@ $("t-min-v").textContent = pct(ui.min * 100, 0);
 
 // ===== Phân tích =====
 const total = o => Object.values(o).reduce((s, x) => s + x, 0);
+// Tính lại số liệu tab Phân tích từ nhãn + qc_findings người dùng mở (cùng cách tính với analysis.js của bộ mẫu).
+function computeAnalysis(labels, finds, order) {
+  const thr = 0.05, sc = f => f.score ?? 1, strong = finds.filter(f => sc(f) >= thr), inc = (o, k, d = 1) => { o[k] = (o[k] || 0) + d; };
+  const pairs = {}; finds.forEach(f => { if (f.type === "WRONG_CLASS" && f.label_cls && f.pred_cls) inc(pairs, f.label_cls + "\u0000" + f.pred_cls); });
+  const cls_type = {}; strong.forEach(f => { const c = (f.type === "MISSING" ? f.pred_cls : f.label_cls) || f.pred_cls || f.label_cls; if (c) inc(cls_type[c] ||= {}, f.type); });
+  const SB = [["< 12 px", 12], ["12–24 px", 24], ["24–48 px", 48], ["48–96 px", 96], ["≥ 96 px", Infinity]], size_type = SB.map(([n]) => [n, {}]);
+  strong.forEach(f => { const [x1, y1, x2, y2] = f.bbox, side = Math.sqrt(Math.max(0, x2 - x1) * Math.max(0, y2 - y1)); inc(size_type[SB.findIndex(([, m]) => side < m)][1], f.type); });
+  const L = Object.fromEntries(labels.map(l => [l.image_id, l])), topN = Math.round(labels.length * 0.2), top = new Set(order.slice(0, topN));
+  const TOD = [["Ban ngày", "daytime"], ["Ban đêm", "night"], ["Bình minh, hoàng hôn", "dawn/dusk"]], tod = TOD.map(([n]) => [n, 0, 0, 0]), ti = id => TOD.findIndex(([, k]) => k === L[id]?.attrs?.timeofday);
+  labels.forEach(l => { const k = ti(l.image_id); if (k >= 0) { tod[k][1]++; if (top.has(l.image_id)) tod[k][3]++; } });
+  strong.forEach(f => { const k = ti(f.image_id); if (k >= 0) tod[k][2]++; });
+  const sum = {}; finds.forEach(f => inc(sum, f.image_id, f.score ?? 0));
+  const HB = [["< 0,05", .05], ["0,05–0,1", .1], ["0,1–0,25", .25], ["0,25–0,5", .5], ["0,5–1", 1], ["1–2", 2], ["≥ 2", Infinity]], hist = HB.map(([n]) => [n, 0]);
+  labels.forEach(l => hist[HB.findIndex(([, m]) => (sum[l.image_id] || 0) < m)][1]++);
+  return { n_images: labels.length, n_boxes: labels.reduce((s, l) => s + l.boxes.length, 0), n_findings: finds.length, n_strong: strong.length, top_n: topN,
+    pairs: Object.entries(pairs).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k, n]) => [...k.split("\u0000"), n]),
+    cls_type: Object.fromEntries(Object.entries(cls_type).sort((a, b) => total(b[1]) - total(a[1]))), size_type, tod: tod.filter(r => r[1]), hist };
+}
 function renderAnalysis() {
-  const A = window.ANALYSIS;
+  const A = DS?.analysis || window.ANALYSIS, topN = A.top_n || 200;
+  $("h-pt").textContent = DS?.analysis ? "Phân tích bộ nhãn đang mở" : "Phân tích nhãn gốc BDD100K";
+  $("pt-pairs-h").textContent = A.pairs.length ? `Class hay bị nhầm nhất là ${A.pairs[0][0]} và ${A.pairs[0][1]}` : "Chưa có phát hiện sai class";
+  $("pt-tod-sub").textContent = `So tỉ lệ ảnh theo thời điểm trong cả bộ và trong ${num(topN)} ảnh đầu hàng đợi.`;
   $("pt-sub").textContent = `${num(A.n_images)} ảnh, ${num(A.n_boxes)} box người gán, ${num(A.n_findings)} phát hiện của QC; ${num(A.n_strong)} phát hiện có xác suất lỗi từ 5%.`;
-  const pm = Math.max(...A.pairs.map(p => p[2]));
+  const pm = Math.max(1, ...A.pairs.map(p => p[2]));
   $("pt-pairs").innerHTML = hbar(A.pairs.map(([a, b, n]) => [`${a} thành ${b}`, [[n, "var(--wrong)"]], num(n)]), pm);
-  const types = Object.keys(TYPES), cls = Object.entries(A.cls_type).slice(0, 6), cm = Math.max(...cls.map(([, v]) => total(v)));
+  const types = Object.keys(TYPES), cls = Object.entries(A.cls_type).slice(0, 6), cm = Math.max(1, ...cls.map(([, v]) => total(v)));
   $("pt-cls").innerHTML = hbar(cls.map(([c, v]) => [c, types.map(t => [v[t] || 0, TYPES[t].c]), num(total(v))]), cm);
   $("pt-cls-key").innerHTML = types.map(t => `<span><i class="sw" style="background:${TYPES[t].c}"></i>${TYPES[t].name}</span>`).join("");
-  const sm = Math.max(...A.size_type.map(([, v]) => total(v)));
+  const sm = Math.max(1, ...A.size_type.map(([, v]) => total(v)));
   $("pt-size").innerHTML = hbar(A.size_type.map(([n, v]) => [n, types.map(t => [v[t] || 0, TYPES[t].c]), num(total(v))]), sm);
   const tot = A.tod.reduce((s, r) => s + r[1], 0), top = A.tod.reduce((s, r) => s + r[3], 0);
-  $("pt-tod").innerHTML = `<thead><tr><th>Thời điểm</th><th class="num">Trong cả bộ</th><th class="num">Trong 200 ảnh đầu</th><th class="num">Phát hiện mỗi ảnh</th></tr></thead><tbody>` +
-    A.tod.map(([n, img, f, t]) => `<tr><td>${n}</td><td class="num">${pct(100 * img / tot, 0)}</td><td class="num">${pct(100 * t / top, 0)}</td><td class="num">${(f / img).toLocaleString("vi-VN", { maximumFractionDigits: 2 })}</td></tr>`).join("") + "</tbody>";
+  $("pt-tod").innerHTML = `<thead><tr><th>Thời điểm</th><th class="num">Trong cả bộ</th><th class="num">Trong ${num(topN)} ảnh đầu</th><th class="num">Phát hiện mỗi ảnh</th></tr></thead><tbody>` +
+    A.tod.map(([n, img, f, t]) => `<tr><td>${n}</td><td class="num">${pct(100 * img / (tot || 1), 0)}</td><td class="num">${pct(100 * t / (top || 1), 0)}</td><td class="num">${(f / img).toLocaleString("vi-VN", { maximumFractionDigits: 2 })}</td></tr>`).join("") + "</tbody>";
   const hm = Math.max(...A.hist.map(h => h[1]));
   $("pt-hist").innerHTML = hbar(A.hist.map(([n, c], k) => [`Điểm ${n}`, [[c, k >= 4 ? "var(--err)" : k >= 2 ? "var(--warn)" : "var(--sign)"]], num(c) + " ảnh"]), hm);
 }
@@ -859,11 +881,12 @@ $("sc").addEventListener("change", e => { rt.sc = e.target.value; renderRT(); })
 $("kk").addEventListener("change", e => { rt.k = +e.target.value; renderRT(); });
 
 // ===== Dữ liệu và xuất file =====
+const readJSON = async (f, what) => { const t = await readText(f); try { return JSON.parse(t); } catch { throw new Error(`${what} (${f.name}) không phải file JSON hợp lệ. Kiểm tra lại file đã lưu đủ chưa.`); } };
 const readText = f => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => no(r.error); r.readAsText(f); });
 $("form-data").addEventListener("submit", async e => {
   e.preventDefault(); const err = $("data-err"); err.textContent = "";
   try {
-    const labels = JSON.parse(await readText($("f-labels").files[0])), finds = JSON.parse(await readText($("f-qc").files[0]));
+    const labels = await readJSON($("f-labels").files[0], "File nhãn"), finds = await readJSON($("f-qc").files[0], "File phát hiện của QC");
     if (!Array.isArray(labels) || !labels[0]?.image_id || !Array.isArray(labels[0]?.boxes)) throw new Error("File nhãn chưa đúng định dạng mục 4.1: cần danh sách ảnh có image_id và boxes.");
     if (!Array.isArray(finds) || (finds.length && (!finds[0].image_id || !finds[0].type))) throw new Error("qc_findings.json chưa đúng định dạng mục 4.4: cần danh sách phát hiện có image_id và type.");
     const byImg = {}; finds.forEach(f => (byImg[f.image_id] ||= []).push(f));
@@ -878,7 +901,7 @@ $("form-data").addEventListener("submit", async e => {
         finds: (byImg[id] || []).map(f => ({ type: f.type in TYPES ? f.type : "EXTRA", sev: f.severity || "loi", b: f.bbox, label: f.label_cls, pred: f.pred_cls, iou: f.iou, conf: f.conf, score: f.score })).sort((a, b) => (b.score ?? 0) - (a.score ?? 0)) }; });
     if (!images.length) throw new Error("Không ghép được ảnh nào giữa file nhãn và hàng đợi.");
     const name = $("f-qc").files[0].name;
-    setData({ key: "user:" + name + ":" + finds.length, source: `Dữ liệu của nhóm: ${num(images.length)} ảnh từ ${name}`, images, labels: L });
+    setData({ key: "user:" + name + ":" + finds.length, source: `Dữ liệu của nhóm: ${num(images.length)} ảnh từ ${name}`, images, labels: L, analysis: computeAnalysis(labels, finds, images.map(im => im.id)) });
     err.innerHTML = `<span class="ok">Đã mở ${num(images.length)} ảnh.</span>`;
   } catch (x) { err.textContent = x.message || "Không đọc được file. Kiểm tra lại định dạng JSON và CSV."; }
 });
@@ -939,7 +962,7 @@ $("reset").addEventListener("click", e => {
 });
 
 // ===== Khởi động =====
-renderAnalysis(); renderModel(); renderBudget();
+renderModel(); renderBudget();
 setData(fromSample(window.SAMPLE));
 }
 </script>

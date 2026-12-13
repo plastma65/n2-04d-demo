@@ -140,6 +140,7 @@
   .toggles input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--sign); }
   .toggles input[type=range] { width: 120px; accent-color: var(--sign); }
   .keys { font-size: 13px; color: var(--slate); margin: 0; }
+  #img-placeholder:not([hidden]) { display: block; }
   kbd { font: 600 12px/1 var(--body); border: 1px solid var(--slate); border-bottom-width: 2px; border-radius: 3px; padding: 2px 5px; background: var(--panel); }
   .finds li { border-bottom: 1px solid var(--rule); padding: 10px 4px 10px 12px; position: relative; }
   .finds li::before { content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 4px; border-radius: 2px; background: var(--c); }
@@ -337,7 +338,7 @@
               <button class="btn" id="only-selected" type="button" title="Phím H" aria-pressed="false">Chỉ hiện box đang chọn</button>
               <button class="btn" id="image-fullscreen" type="button" title="Phím F">Toàn màn hình</button>
             </div>
-            <p class="keys" id="img-placeholder" hidden>Chưa nạp ảnh thật cho ảnh này. Khung đang hiển thị nền trơn. Nạp ảnh ở mục Dữ liệu → Thư mục ảnh.</p>
+            <p class="keys" id="img-placeholder" hidden>Ảnh BDD100K không được đăng lại công khai nên khung chỉ hiện box trên nền trơn. Xem ảnh thật trong <a href="https://drive.google.com/file/d/1omfp1zJ-xscV-owvY8VpHurNbGbsVPEu/view" target="_blank" rel="noopener">video demo</a>, hoặc thử với ảnh của bạn ở tab <a href="#chay-model">Chạy model trên ảnh</a>.</p>
             <div class="canvas"><svg id="img-svg" role="img" aria-label="Ảnh và các box"></svg></div>
           </div>
           <div class="toggles">
@@ -502,6 +503,8 @@ function describe(f) {
 // ===== Dữ liệu và lưu trữ =====
 let DS, store = {}, cur = 0, sel = 0, imgURLs = {};
 const ui = { labels: true, warn: true, min: 0.05, zoom: true, onlySelected: false };
+const PH_SAMPLE = 'Ảnh BDD100K không được đăng lại công khai nên khung chỉ hiện box trên nền trơn. Xem ảnh thật trong <a href="https://drive.google.com/file/d/1omfp1zJ-xscV-owvY8VpHurNbGbsVPEu/view" target="_blank" rel="noopener">video demo</a>, hoặc thử với ảnh của bạn ở tab <a href="#chay-model">Chạy model trên ảnh</a>.';
+const PH_OWN = 'Chưa nạp ảnh thật cho ảnh này. Khung đang hiển thị nền trơn. Nạp ảnh ở mục Dữ liệu → Thư mục ảnh.';
 function fromSample(S) {
   return { key: "sample-v2", sample: true, source: `Dữ liệu mẫu: 200 ảnh đầu hàng đợi trong ${num(S.n_images)} ảnh BDD100K val, model fine-tuned`,
     images: S.images.map(im => ({ id: im.id, rank: im.rank, w: im.w, h: im.h, time: im.time, weather: im.weather,
@@ -709,6 +712,7 @@ function renderImage(refocus = false) {
   imageSvg.replaceChildren();
   const url = imgURLs[im.id];
   $("img-placeholder").hidden = Boolean(url);
+  if (!url) $("img-placeholder").innerHTML = DS.key === "sample-v2" ? PH_SAMPLE : PH_OWN;
   if (url) imageSvg.append(svgEl("image", { href: url, x: 0, y: 0, width: im.w, height: im.h }));
   else { const night = im.time === "night"; imageSvg.append(svgEl("rect", { width: im.w, height: im.h, fill: night ? "#1F2A3C" : "#C9D2DC" })); imageSvg.append(svgEl("rect", { y: im.h * .55, width: im.w, height: im.h * .45, fill: night ? "#18212F" : "#AEB8C4" })); }
   if (ui.labels && !ui.onlySelected) im.boxes.forEach(({ b }) => imageSvg.append(svgEl("rect", { x: b[0], y: b[1], width: b[2] - b[0], height: b[3] - b[1], fill: "none", stroke: url || im.time === "night" ? "#fff" : "#5E6C82", "stroke-opacity": .85, "data-stroke": 1.6 })));

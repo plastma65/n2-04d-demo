@@ -317,8 +317,8 @@
             <li><strong>Không có file nhãn:</strong> mọi box model thấy hiện thành "thiếu nhãn". Bấm "Lỗi thật" với cách sửa "Thêm box theo model" để nhận box đó làm nhãn, rồi xuất <code>gt_reviewed.json</code>.</li>
           </ol>
           <h2 style="margin-top:22px">Model đang dùng</h2>
-          <p class="sub" id="run-model">YOLO26s pretrained (COCO), ảnh đưa vào cạnh dài 1.280 px. Lần chạy đầu tải model khoảng 39 MB. Mỗi ảnh mất vài giây, nhanh hơn nếu trình duyệt hỗ trợ WebGPU.</p>
-          <p class="sub">Số đo trong tab Đo khả năng bắt lỗi dùng model đã fine-tune trên BDD100K và bước xếp hạng <code>rank.py</code>, nên kết quả trên trang này có thể kém hơn một chút.</p>
+          <p class="sub" id="run-model">YOLO26s fine-tune trên 4.750 ảnh BDD100K train (cùng model trong báo cáo, epoch 33), ảnh đưa vào cạnh dài 1.280 px. Lần chạy đầu tải model khoảng 38 MB. Mỗi ảnh mất vài giây, nhanh hơn nếu trình duyệt hỗ trợ WebGPU.</p>
+          <p class="sub">Số đo trong tab Đo khả năng bắt lỗi dùng cùng model này cộng thêm bước xếp hạng <code>rank.py</code>; trang này chỉ xếp theo điểm của <code>qc.py</code>, nên thứ tự hàng đợi có thể khác một chút.</p>
         </div>
       </div>
     </section>
